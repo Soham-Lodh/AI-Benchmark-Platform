@@ -12,7 +12,7 @@ function origin(raw) {
     u.search ||
     u.hash ||
     u.origin !== raw.replace(/\/$/, "") ||
-    !/^https?:\/\/[a-z0-9.\-]+(:\d+)?$/.test(u.origin)
+    !/^https?:\/\/[a-z0-9.-]+(:\d+)?$/.test(u.origin)
   )
     throw Error("Expected an exact origin with no path or credentials.");
   if (

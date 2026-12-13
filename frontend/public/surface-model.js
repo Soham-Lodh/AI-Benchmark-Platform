@@ -37,6 +37,7 @@ export function createSurface() {
     c[i] = 6 * envelope * Math.sin(cross);
     d[i] = 6 * envelope * Math.cos(cross);
   }
+  /** @param {number} seconds */
   function advance(seconds) {
     const s = Math.sin(seconds * 0.76),
       t = Math.cos(seconds * 0.76) - 1;

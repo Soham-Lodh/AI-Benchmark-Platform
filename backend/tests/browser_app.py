@@ -13,7 +13,7 @@ async def fixture_health():
 class Fixture(OpenAI):
     def __init__(self, key):
         async def answer(request):
-            if key != "offline-fixture":
+            if key not in ("offline-fixture", "offline-stalled", "offline-rejection"):
                 return httpx.Response(401)
             if request.method == "GET":
                 return httpx.Response(
@@ -26,7 +26,9 @@ class Fixture(OpenAI):
                         ]
                     },
                 )
-            await asyncio.sleep(0.3)
+            if key == "offline-rejection":
+                return httpx.Response(400)
+            await asyncio.sleep(20 if key == "offline-stalled" else 0.3)
             return httpx.Response(
                 200,
                 json={

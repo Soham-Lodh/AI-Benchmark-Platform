@@ -413,9 +413,9 @@ export function Connect() {
             </div>
           </div>
           <Info>
-            Keys go directly to {apiBase} and stay in server memory for this
-            session. Closing this tab stops heartbeats. Use End session for
-            immediate removal.
+            Keys go directly to {apiBase}. The server removes them when the live
+            run finishes, you stop it or the session expires. Each new
+            simulation needs a new connection.
           </Info>
           <label className="check">
             <input

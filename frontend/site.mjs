@@ -107,7 +107,7 @@ const pages = {
     ],
     [
       "4. Review and export",
-      "Inspect every prompt, response, grade and usage record. Export JSON for reanalysis, CSV for spreadsheets or HTML and PDF for review. Save your files before refreshing or ending a session.",
+      "Inspect every prompt, response, grade and usage record. Export JSON for reanalysis, CSV for spreadsheets or HTML and PDF for review. Save your files before refreshing or closing the tab.",
     ],
     [
       "Run it locally",
@@ -135,7 +135,7 @@ const pages = {
     ],
     [
       "What happens if I refresh?",
-      "This tab loses access to its temporary session. The backend clears the abandoned session after missed heartbeats. Export reports and use End session before leaving.",
+      "Refreshing clears reports and opens a fresh workspace. Export first. Home and New simulation open in a new tab so you can keep reading.",
     ],
   ],
   privacy: [
@@ -151,7 +151,7 @@ const pages = {
     ],
     [
       "When access ends",
-      "End session stops work where possible and clears server references. Defaults are two minutes without heartbeat, 30 minutes idle or eight hours total. Refreshing loses access. Physical erasure from memory cannot be guaranteed.",
+      "A completed or cancelled live benchmark disconnects provider keys. Server access ends after two minutes without a heartbeat, 30 minutes idle or eight hours total. End session removes server data. Reports already received stay in this tab until you clear them, refresh or leave.",
     ],
     [
       "Your files",

@@ -339,7 +339,7 @@ def render(snap, fmt):
         return stream.getvalue().encode("utf-8-sig"), "text/csv"
     if fmt == "html":
         result = [
-            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ModelBench report</title><style>body{background:#0a0908;color:#f2f4f3;font:16px system-ui;max-width:1000px;margin:auto;padding:4vw}summary,h2{color:#a9927d;font-weight:600;cursor:pointer}details{padding:16px 0;border-bottom:1px solid #5e503f}pre{white-space:pre-wrap;overflow-wrap:anywhere}img{max-width:100%}</style><h1>ModelBench</h1>'
+            '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ModelBench report</title><style>body{background:#0a0908;color:#f2f4f3;font:16px "Fira Sans",system-ui;max-width:1000px;margin:auto;padding:4vw}summary,h2{color:#a9927d;font-weight:600;cursor:pointer}details{padding:16px 0;border-bottom:1px solid #5e503f}pre{white-space:pre-wrap;overflow-wrap:anywhere}img{max-width:100%}</style><h1>ModelBench</h1>'
         ]
         for title, rec in entries(snap):
             result.append(

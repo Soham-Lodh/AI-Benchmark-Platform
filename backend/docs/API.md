@@ -7,7 +7,10 @@ The FastAPI project serves only HTTP and server-sent events. Its development ori
 1. Check `GET /healthz` or `GET /readyz`. They return status, bank version and the generated-code execution flag. They do not contact providers.
 2. Send `POST /api/sessions` with JSON `{}`. Keep the returned opaque token in memory. Use `Authorization: Bearer <token>` on all remaining API requests, including the progress stream. Never put it in a URL.
 3. Send `POST /api/sessions/heartbeat` every 15 seconds. The response includes remaining idle or lifetime seconds and connected provider names. Heartbeats and streaming do not reset the inactivity limit.
-4. Export results, then call `DELETE /api/sessions/current`. There is no session recovery feature. On HTTP 401 discard client state.
+4. By default the first live completion or cancellation seals execution and disconnects provider clients before the terminal event. The bearer token still authorizes that session’s reports, reviews and exports until expiry. A sealed session cannot connect a key, probe a provider, retry or run again.
+5. To stop work and retain results, POST to the run’s cancel endpoint first. Wait for its terminal report, then use DELETE on /api/sessions/current to remove all server data. HTTP 401 invalidates the token. Retain already delivered reports only in tab memory.
+
+For programmatic multi-run experiments, POST /api/sessions?batch=true explicitly opts into the original reusable session at creation. Keys remain until disconnect, deletion or expiry in that mode. It cannot be enabled on an existing session. The browser never requests batch mode.
 
 Use `Content-Type: application/json` for JSON bodies. Send bounded requests of at most 32 KiB with a content length. API errors use an `error` string. HTTP 403 can indicate an origin or TLS issue, 409 a state conflict, 422 invalid settings or a rejected credential, 429 quota exhaustion, 502 a provider failure and 504 a timeout. Inference errors after a run starts appear on the task record.
 
@@ -61,9 +64,9 @@ Use `GET /api/benchmarks` for session history. The following suffixes are relati
 | --- | --- |
 | GET | State, model counters, elapsed time, budget, sequence and digest |
 | POST /start | Begin queued work or return the existing state |
-| POST /retry | Retry failed or timed-out tasks, up to two rounds with the existing ledger |
-| POST /cancel | Stop remaining work and retain partial results |
-| GET /events | Authenticated SSE stream. Send the last numeric sequence in Last-Event-ID on reconnect. Frames contain snapshot, events and expiring. Only 180 recent events are retained. |
+| POST /retry | Batch sessions only. Retry failed or timed-out tasks, up to two rounds with the existing ledger |
+| POST /cancel | Stop remaining work. Dispatched tasks interrupted in flight are cancelled. Tasks never sent are marked not run. Neither receives an invented score. |
+| GET /events | Authenticated SSE stream. Send the last numeric sequence in Last-Event-ID on reconnect. Frames contain snapshot, events and expiring. Only 180 recent events are retained. Append ?include_report=true to deliver the complete JSON report in archive on the terminal event. This snapshot includes all tasks regardless of the event cursor. |
 | GET /results | Rows, referenced questions, models and configuration. Use offset and limit up to 200. |
 | GET /metrics | Aggregate metrics including category, difficulty, cost and matched subsets |
 | POST /reviews | Append a manual decision with task ID in `task`, `score` from 0 to 1 and `reason` of 2–500 characters. Ten reviews per completed row. |

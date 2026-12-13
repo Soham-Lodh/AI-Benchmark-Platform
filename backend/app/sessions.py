@@ -72,21 +72,26 @@ class Session:
         providers, self.providers = self.providers, {}
         for p in providers.values():
             headers = p.client.headers
-            key = (headers.get("authorization", "").removeprefix("Bearer ")
-                   or headers.get("x-api-key") or headers.get("x-goog-api-key"))
+            key = (
+                headers.get("authorization", "").removeprefix("Bearer ")
+                or headers.get("x-api-key")
+                or headers.get("x-goog-api-key")
+            )
             # Continue rejecting pasted credentials in review notes without
             # retaining a usable key. Review notes are capped at 500 characters.
             if key and self.active:
                 self.redactions.append((len(key), self._fingerprint(key)))
             headers.clear()
-        await asyncio.gather(*(p.close() for p in providers.values()), return_exceptions=True)
+        await asyncio.gather(
+            *(p.close() for p in providers.values()), return_exceptions=True
+        )
 
     def secrets_in(self, text):
         if self.auth and self.auth in text:
             return True
         if self.sealed:
             return any(
-                hmac.compare_digest(self._fingerprint(text[i:i+size]), digest)
+                hmac.compare_digest(self._fingerprint(text[i : i + size]), digest)
                 for size, digest in self.redactions
                 for i in range(len(text) - size + 1)
             )

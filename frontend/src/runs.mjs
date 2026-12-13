@@ -86,15 +86,17 @@ export async function stop(run) {
     if (!current || store().ended || current.archive) return;
     // An explicit stop may be followed immediately by server-session deletion.
     // Await a complete snapshot before allowing that deletion.
-    const archive = await request("benchmarks/" + run.id + "/report?format=json");
+    const archive = await request(
+      "benchmarks/" + run.id + "/report?format=json",
+    );
     if (!store().ended && !store().runs[run.id]?.archive) {
       current.control.abort();
-      store().updateRun({...snapshot,archive});
+      store().updateRun({ ...snapshot, archive });
     }
     return;
   }
   run.control.abort();
-  store().updateRun({ id: run.id, state: "cancelled" });
+  run.finishPartial();
 }
 export async function simulate(cfg) {
   const all = await samples();
@@ -170,6 +172,35 @@ export async function simulate(cfg) {
     stage: "Preparing questions",
     control,
   };
+  report.finishPartial = () => {
+    const pending = queue
+      .slice(p)
+      .map(({ id, question, model, trial, category, difficulty }) => ({
+        id,
+        question,
+        model,
+        trial,
+        category,
+        difficulty,
+        status: "not run",
+        attempts: [],
+        reviews: [],
+        tokens: null,
+        latency: null,
+        cost: null,
+        grade: {
+          score: null,
+          verdict: "Not evaluated",
+          evidence: "Sample playback stopped before this task.",
+        },
+      }));
+    store().updateRun({
+      id: key,
+      state: "cancelled",
+      rows: [...rows, ...pending],
+      finishPartial: null,
+    });
+  };
   store().updateRun(report);
   let p = 0,
     step = 0;
@@ -211,6 +242,7 @@ export async function simulate(cfg) {
       elapsed: (performance.now() - start) / 1000,
       stage,
       state: p === queue.length ? "completed" : "running",
+      ...(p === queue.length && { finishPartial: null }),
     });
     if (p < queue.length) setTimeout(tick, 145);
   };

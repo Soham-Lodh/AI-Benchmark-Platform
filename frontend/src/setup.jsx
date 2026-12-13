@@ -702,7 +702,7 @@ export function Setup() {
               <p>
                 {preview
                   ? "Explore with sample responses. Connect your own API keys in the full app."
-                  : "API keys stay in server memory and are deleted when your session ends."}
+                  : "Keys stay in server memory until the live run finishes, you stop it or the session expires."}
               </p>
             </div>
           </div>

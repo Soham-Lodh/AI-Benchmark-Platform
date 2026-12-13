@@ -94,7 +94,7 @@ export default function Insights({ analysis, metrics, names }) {
   const population = Object.keys(metrics);
   return (
     <>
-      <section className="panel flow">
+      {population.length>1 && <section className="panel flow">
         <h2>
           <ChartScatter />
           Matched performance
@@ -260,7 +260,7 @@ export default function Insights({ analysis, metrics, names }) {
             </p>
           </>
         )}
-      </section>
+      </section>}
       <section className="panel flow">
         <h2>
           <Scale />
@@ -319,9 +319,9 @@ export default function Insights({ analysis, metrics, names }) {
                           background:
                             name === "completed"
                               ? "var(--sand)"
-                              : name === "failed"
+                              : ["failed","timed out"].includes(name)
                                 ? "var(--wine)"
-                                : "var(--earth)",
+                                : name === "cancelled" ? "var(--accent)" : "var(--line)",
                         }}
                       />
                     ))}

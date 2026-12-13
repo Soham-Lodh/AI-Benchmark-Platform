@@ -110,7 +110,7 @@ export function htmlReport({ rows, manifest, metrics, ...other }) {
   const questions = new Map(manifest.questions.map((q) => [q.id, q]));
   const { questions: bank, ...settings } = manifest;
   return (
-    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ModelBench report</title><style>body{margin:3em auto;padding:0 5%;max-width:56rem;font:16px/1.55 system-ui;overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:.85em}h2{border-top:1px solid #a9927d;padding-top:1em;break-after:avoid} @media print{details>*{display:block}}</style><h1>ModelBench report</h1>' +
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ModelBench report</title><style>body{margin:3em auto;padding:0 5%;max-width:56rem;font:16px/1.55 "Fira Sans",system-ui;overflow-wrap:anywhere}pre{white-space:pre-wrap;font-size:.85em}h2{border-top:1px solid #a9927d;padding-top:1em;break-after:avoid} @media print{details>*{display:block}}</style><h1>ModelBench report</h1>' +
     Object.entries(metrics)
       .map(
         ([name, m]) =>

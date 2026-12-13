@@ -178,19 +178,22 @@ export async function samples() {
 }
 export function localMetrics(rows) {
   const group = (arr) => {
+    const completed = arr.filter(
+      (r) => !r.status || r.status === "completed",
+    ).length;
     let graded = arr.filter((r) => score(r).score != null),
       correct = graded.filter((r) => score(r).score === 1).length;
     return {
       n: arr.length,
-      completed: arr.length,
+      completed,
       graded: graded.length,
       accuracy: graded.length ? correct / graded.length : null,
       correct,
       score: graded.length
         ? graded.reduce((s, r) => s + score(r).score, 0) / graded.length
         : null,
-      coverage: graded.length / arr.length,
-      completion: 1,
+      coverage: completed ? graded.length / completed : null,
+      completion: completed / arr.length,
       success: correct / arr.length,
     };
   };
@@ -268,7 +271,7 @@ export function localReport(source, format, scope = "") {
   }
   if (format === "html" || format === "pdf") {
     content =
-      "<!doctype html><meta charset=utf-8><title>ModelBench sample</title><style>body{font:16px system-ui;padding:20px}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>ModelBench sample</h1><pre>" +
+      "<!doctype html><meta charset=utf-8><title>ModelBench sample</title><style>body{font:16px 'Fira Sans',system-ui;padding:20px}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>ModelBench sample</h1><pre>" +
       JSON.stringify(
         report,
         (k, v) => (k === "image" ? "Chart in application" : v),

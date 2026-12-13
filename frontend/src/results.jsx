@@ -51,6 +51,8 @@ import {
 } from "./service.mjs";
 import { active, loadReport, stop } from "./runs.mjs";
 import { exportArchive } from "./archive.mjs";
+import Overview from "./Overview.jsx";
+import { outcome } from "./distribution.mjs";
 import Insights from "./Insights.jsx";
 import { Wave } from "./Wave.jsx";
 const seconds = (x) => (x == null ? "—" : x.toFixed(2) + " s");
@@ -83,7 +85,7 @@ function Track({ label, value }) {
 }
 function ReportActions({ children }) {
   return (
-    <div className="inline flex-wrap">
+    <div className="inline flex-wrap report-actions">
       <a
         className="btn"
         href="/"
@@ -414,6 +416,8 @@ function Results({ run }) {
       questions: Object.fromEntries(manifest.questions.map((q) => [q.id, q])),
     };
   }, [run]);
+  const inspector = React.useRef(null);
+  const [taskSort, sortTasks] = useState("");
   const [group, groupBy] = useState("category"),
     [metric, measure] = useState("accuracy"),
     [filter, select] = useState(""),
@@ -426,7 +430,22 @@ function Results({ run }) {
     [pageIndex, more] = useState(0),
     [sort, order] = useState("accuracy"),
     [asc, reverse] = useState(false);
-  useEffect(() => more(0), [q, cat, filter, model, difficulty, slow, price]);
+  const inspect = React.useCallback((label) => {
+    search("");
+    choose("");
+    category("");
+    level("");
+    latency("");
+    cost("");
+    select("@" + label);
+    more(0);
+    inspector.current?.focus({ preventScroll: true });
+    inspector.current?.scrollIntoView({ block: "start" });
+  }, []);
+  useEffect(
+    () => more(0),
+    [q, cat, filter, model, difficulty, slow, price, taskSort],
+  );
   if (run.reportError && !all)
     return (
       <section role="alert" className="panel mt-10">
@@ -452,16 +471,26 @@ function Results({ run }) {
   const filtered = rows.filter(
     (x) =>
       (!model || x.model === model) &&
-      (!filter || verdict(x) === filter) &&
+      (!filter || verdict(x) === filter || "@" + outcome(x) === filter) &&
       (!cat || x.category === cat) &&
       (!difficulty || x.difficulty === difficulty) &&
       (!slow || (x.latency != null && x.latency >= Number(slow))) &&
       (!price || (x.cost != null && x.cost <= Number(price))) &&
       (!q ||
-        (questions[x.question].title + " " + x.response + " " + x.question)
+        (
+          questions[x.question].title +
+          " " +
+          questions[x.question].prompt +
+          " " +
+          x.response +
+          " " +
+          x.question
+        )
           .toLowerCase()
           .includes(q.toLowerCase())),
   );
+  if (taskSort)
+    filtered.sort((a, b) => (b[taskSort] ?? -1) - (a[taskSort] ?? -1));
   const lastPage = Math.max(0, Math.ceil(filtered.length / 30) - 1),
     page = Math.min(pageIndex, lastPage);
   const groups = [...new Set(rows.map((x) => x[group]))];
@@ -487,8 +516,14 @@ function Results({ run }) {
           </h1>
           <p>
             {run.sample ? "Sample run · " : ""}
-            {rows.length} tasks · {fmtTime(run.elapsed)} elapsed ·{" "}
-            {usd(run.budget.cost)} estimated
+            {keys.length} {keys.length === 1 ? "model" : "models"} ·{" "}
+            {run.estimate.tasks} tasks ·{" "}
+            {new Date(run.created).toLocaleString(undefined, {
+              month: "short",
+              day: "numeric",
+              hour: "numeric",
+              minute: "2-digit",
+            })}
           </p>
         </div>
         <ReportActions>
@@ -522,10 +557,10 @@ function Results({ run }) {
         )}
         {!run.sample && !ended && (
           <p className="dim small">
-            Provider keys disconnected. You can review and export this report
-            here. A new simulation opens in a fresh tab.
+            Keys disconnected. Export before refreshing this tab.
           </p>
         )}
+        <Overview rows={rows} run={run} inspect={inspect} />
         {keys.length > 0 && (
           <>
             <section className="panel flow">
@@ -702,7 +737,7 @@ function Results({ run }) {
           </>
         )}
         <section className="panel flow">
-          <h2>
+          <h2 ref={inspector} tabIndex={-1} style={{ scrollMarginTop: "2rem" }}>
             <BookOpen />
             Task inspector
           </h2>
@@ -721,7 +756,12 @@ function Results({ run }) {
             />
             <Select
               label="Outcome"
-              options={options(choices, "All outcomes")}
+              options={{
+                ...options(choices, "All outcomes"),
+                ...(filter.startsWith("@") && {
+                  [filter]: filter.slice(1) + " · overview",
+                }),
+              }}
               value={filter}
               onChange={select}
             />
@@ -739,6 +779,17 @@ function Results({ run }) {
             />
             {!run.sample && (
               <>
+                <Select
+                  label="Sort tasks"
+                  options={{
+                    "": "Run order",
+                    latency: "Slowest first",
+                    tokens: "Most tokens",
+                    cost: "Highest cost",
+                  }}
+                  value={taskSort}
+                  onChange={sortTasks}
+                />
                 <Field
                   type="number"
                   label="Min latency (s)"
@@ -760,7 +811,14 @@ function Results({ run }) {
               </>
             )}
           </div>
-          <small>{filtered.length} matching tasks</small>
+          <div className="row">
+            <small aria-live="polite">{filtered.length} matching tasks</small>
+            {filter && (
+              <Button kind="text" onClick={() => select("")}>
+                Clear outcome
+              </Button>
+            )}
+          </div>
           <div>
             {filtered.slice(page * 30, page * 30 + 30).map((r) => (
               <button
@@ -863,7 +921,7 @@ export function Inspector() {
   return (
     <Modal title={q.title} wide>
       <small>
-        {q.id} · {q.difficulty} · {q.method}
+        {q.id} · {q.category} · {q.difficulty} · {q.method}
       </small>
       <ChartInfo q={q} />
       {q.provenance && (
@@ -888,7 +946,7 @@ export function Inspector() {
             <h3>{x.model}</h3>
             <p>
               {x.status} · Trial {x.trial} · {seconds(x.latency)} ·{" "}
-              {usd(x.cost)}
+              {usd(x.cost)} · {x.tokens?.toLocaleString() ?? "—"} tokens
             </p>
             {x.error && <p className="warning">{x.error}</p>}
             <h4>Response</h4>
@@ -957,7 +1015,8 @@ export function Export() {
   const { data, warn, close, ended } = useApp(),
     { run } = data,
     [busy, wait] = useState(""),
-    [scope, setScope] = useState("");
+    [scope, setScope] = useState(""),
+    [fallback, setFallback] = useState(false);
   const names = Object.keys(run.models);
   const name = scope ? "-" + scope.replace(/[^a-zA-Z0-9_.-]/g, "-") : "";
   return (
@@ -982,7 +1041,7 @@ export function Export() {
             wait(f);
             try {
               if (run.sample) localReport(run, f, scope);
-              else if (ended) exportArchive(run.archive, f, scope);
+              else if (ended || fallback) exportArchive(run.archive, f, scope);
               else {
                 let res = await request(
                   "benchmarks/" +
@@ -1009,13 +1068,20 @@ export function Export() {
               ) {
                 exportArchive(run.archive, f, scope);
                 close();
+              } else if (run.archive && !ended && !fallback) {
+                setFallback(true);
+                warn(
+                  Error(
+                    "Server export unavailable. Select a format to export the copy in this tab.",
+                  ),
+                );
               } else warn(e);
             } finally {
               wait("");
             }
           }}
         >
-          {f === "pdf" && (run.sample || ended)
+          {f === "pdf" && (run.sample || ended || fallback)
             ? "Print to PDF"
             : f.toUpperCase()}
         </Button>

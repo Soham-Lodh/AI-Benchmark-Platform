@@ -45,9 +45,11 @@ Open [the workspace](http://localhost:5173/workspace/) or [the public guides](ht
 2. Enter a provider key in the masked field. Select discovered models or enter an exact ID. Listing an ID does not guarantee that inference will succeed.
 3. Set the total cap and optional minimum and per-model limits. If pricing is missing, enter your provider’s rates per million tokens. Only mark a model free if your account cannot incur charges. A free confirmation bypasses spending limits for that model.
 4. Choose a preset or customize categories and difficulty. Check the request count, limits and cost warnings. Confirming a live run can incur charges.
-5. Monitor progress or cancel. Inspect individual responses and grading evidence, compare answers and review disputed scores. Export individual models or the entire run before ending your session.
+5. Monitor progress or cancel. Inspect individual responses and grading evidence, compare answers and review disputed scores. Use **Export** to keep one model or the entire report before refreshing or closing the tab.
 
-Keys go into the running API process only. Never put provider keys into either environment file. Reloads and server restarts lose access to ephemeral data. No account, database or Redis is required.
+Keys go into the running API process only. Never put provider keys into either environment file. After a live run finishes or is cancelled, the API disconnects provider keys. The final progress message carries the full report. **End session and keep reports** deletes the server copy while keeping results readable in this tab. **Clear reports** removes the local copy. Use **Home** or **New simulation** to open another tab without losing your place. Each new simulation needs a fresh connection.
+
+The browser keeps reports in memory only. Reloading, closing or discarding the tab loses them. A server restart cannot erase a report already delivered to the browser. After disconnection, use JSON, CSV, HTML or your browser’s Print to PDF. Manual reviews and server-rendered PDF downloads require the temporary report session. A lost connection or server crash before final delivery can still prevent recovery. No account, database or Redis is required.
 
 ## Evaluation
 

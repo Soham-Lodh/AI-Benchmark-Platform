@@ -172,8 +172,11 @@ async def session(req: Request):
     s = await app.state.store.get(
         token(req), not req.url.path.endswith(("/heartbeat", "/events"))
     )
-    if s.sealed and (req.url.path.startswith("/api/providers/") or
-                     req.url.path in ("/api/benchmarks/estimate", "/api/benchmarks") and req.method == "POST"):
+    if s.sealed and (
+        req.url.path.startswith("/api/providers/")
+        or req.url.path in ("/api/benchmarks/estimate", "/api/benchmarks")
+        and req.method == "POST"
+    ):
         raise Failure("Execution finished. Start a new session.", 409)
     return s
 

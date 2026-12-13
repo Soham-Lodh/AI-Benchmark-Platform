@@ -32,6 +32,44 @@ test("Mocked provider to SSE progress, review and report", async ({ page }) => {
   let pending = page.waitForEvent("download");
   await button("JSON").click();
   expect((await pending).suggestedFilename()).toMatch(/json$/);
+  await expect(
+    page.getByRole("region", { name: "Benchmark overview" }),
+  ).toBeVisible();
+  await expect(page.locator(".histogram button").first()).toBeVisible();
+  await expect(page.locator(".accuracy-donut strong")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(
+    await page.evaluate(
+      () =>
+        document.fonts.check('400 16px "Fira Sans"') &&
+        getComputedStyle(document.querySelector("h1")).fontFamily.includes(
+          "Fira Sans",
+        ),
+    ),
+  ).toBeTruthy();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  if (process.env.MB_CAPTURE) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({
+      path:
+        process.env.MB_CAPTURE +
+        "/report-" +
+        page.viewportSize().width +
+        ".png",
+    });
+  }
+  await page
+    .locator(".outcome-key button")
+    .filter({ hasText: "Partial" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Task inspector" }),
+  ).toBeFocused();
+  await expect(page.getByText(/Reviewed · Partially correct/)).toBeVisible();
   await button("Report access").click();
   await button("End session").click();
   await button("End session and keep reports").click();
@@ -287,10 +325,9 @@ test("Terminal report survives server teardown before the results page loads", a
   await expect(
     page.getByRole("link", { name: "Home", exact: true }),
   ).toHaveAttribute("href", "/");
-  await expect(page.getByRole("link", { name: "New simulation" })).toHaveAttribute(
-    "href",
-    "/workspace/",
-  );
+  await expect(
+    page.getByRole("link", { name: "New simulation" }),
+  ).toHaveAttribute("href", "/workspace/");
   const calls = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/")) calls.push(r.url());
@@ -325,4 +362,89 @@ test("Terminal report survives server teardown before the results page loads", a
   await button("Clear all reports").click();
   await expect(page.getByText("Session ended", { exact: true })).toBeVisible();
   await expect(page.getByText("Model comparison")).toHaveCount(0);
+});
+
+test("Ending during active provider work keeps a partial report and opens an independent workspace", async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto("/workspace/");
+  await button("OpenAI").click();
+  await page.getByLabel("API key", { exact: true }).fill("offline-stalled");
+  await button("Connect provider").click();
+  await page
+    .getByRole("checkbox", { name: /^gpt-4.1-mini / })
+    .first()
+    .check();
+  await button("Done").click();
+  await button("Run benchmark").click();
+  await button("Confirm and run").click();
+  await expect(page.getByText("Overall progress")).toBeVisible();
+  await button("Session active").click();
+  await button("End session").click();
+  await button("End session and keep reports").click();
+  await expect(
+    page.getByText("Partial results", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Stopped manually/)).toBeVisible();
+  await expect(page.getByText(/Reports are read-only/)).toBeVisible();
+  await expect(
+    page.locator(".outcome-key button").filter({ hasText: "Not run" }),
+  ).toBeVisible();
+  for (const [action, headline] of [
+    ["Home", /Same questions/],
+    ["New simulation", /New benchmark/],
+  ]) {
+    const pending = page.waitForEvent("popup");
+    await page.getByRole("link", { name: action, exact: true }).click();
+    const tab = await pending;
+    await expect(tab.getByRole("heading", { name: headline })).toBeVisible();
+    if (action === "New simulation") {
+      await expect(
+        tab.getByRole("button", { name: "OpenAI", exact: true }),
+      ).toBeVisible();
+      await tab.getByRole("button", { name: "Run history" }).click();
+      await expect(tab.getByText("No runs in this session")).toBeVisible();
+    }
+    await tab.close();
+  }
+  await expect(
+    page.getByText("Partial results", { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("No runs in this session")).toBeVisible();
+});
+
+test("Provider failure has no accuracy or latency and remains inspectable", async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto("/workspace/");
+  await button("OpenAI").click();
+  await page.getByLabel("API key", { exact: true }).fill("offline-rejection");
+  await button("Connect provider").click();
+  await page
+    .getByRole("checkbox", { name: /^gpt-4.1-mini / })
+    .first()
+    .check();
+  await button("Done").click();
+  await button("Run benchmark").click();
+  await button("Confirm and run").click();
+  await expect(page.getByText("Benchmark results")).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(page.locator(".accuracy-donut strong")).toHaveText("—");
+  await expect(page.getByText(/No measured completion times/)).toBeVisible();
+  await page
+    .locator(".outcome-key button")
+    .filter({ hasText: "Failed" })
+    .click();
+  await page
+    .getByRole("button", { name: /Trial 1/ })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("dialog").locator("p.warning").first(),
+  ).toBeVisible();
+  await expect(button("Save review")).toHaveCount(0);
 });

@@ -277,7 +277,11 @@ def test_partial_cancel(client, monkeypatch):
     assert status["state"] == "cancelled"
     results = client.get(url + "/results", headers=h).json()["rows"]
     assert {r["status"] for r in results} == {"completed", "cancelled", "not run"}
-    assert all(not r["attempts"] and r["grade"]["score"] is None for r in results if r["status"]=="not run")
+    assert all(
+        not r["attempts"] and r["grade"]["score"] is None
+        for r in results
+        if r["status"] == "not run"
+    )
     assert_sealed(client, h, url)
     assert status["budget"]["reserved"] > 0
 
@@ -508,21 +512,35 @@ def assert_sealed(c, h, url):
     session = app.state.store.items[h["Authorization"][7:]]
     assert session.sealed and not session.providers
     assert c.post(url + "/retry", headers=h).status_code == 409
-    assert c.post("/api/providers/connect", json=dict(provider="openai",key=KEY),headers=h).status_code == 409
-    assert c.post("/api/benchmarks",json=DEFAULT,headers={**h,"Idempotency-Key":"new-sealed-run"}).status_code == 409
+    assert (
+        c.post(
+            "/api/providers/connect", json=dict(provider="openai", key=KEY), headers=h
+        ).status_code
+        == 409
+    )
+    assert (
+        c.post(
+            "/api/benchmarks",
+            json=DEFAULT,
+            headers={**h, "Idempotency-Key": "new-sealed-run"},
+        ).status_code
+        == 409
+    )
     report = c.get(url + "/report", headers=h)
     assert report.status_code == 200 and KEY not in report.text
-    assert c.get(url+"/report", headers=headers(c)).status_code == 404
+    assert c.get(url + "/report", headers=headers(c)).status_code == 404
 
 
 def test_one_run_seals_execution_before_final_delivery(client):
     h = headers(client)
-    connect(client,h)
+    connect(client, h)
     provider = app.state.store.items[h["Authorization"][7:]].providers["openai"]
-    url = launch(client,h)
-    res = client.get(url+"/events?include_report=true", headers=h)
-    frames = [json.loads(x[6:]) for x in res.text.splitlines() if x.startswith("data: ")]
+    url = launch(client, h)
+    res = client.get(url + "/events?include_report=true", headers=h)
+    frames = [
+        json.loads(x[6:]) for x in res.text.splitlines() if x.startswith("data: ")
+    ]
     assert all("archive" not in f for f in frames[:-1])
-    assert frames[-1]["archive"] == client.get(url+"/report",headers=h).json()
+    assert frames[-1]["archive"] == client.get(url + "/report", headers=h).json()
     assert provider.client.is_closed and not provider.client.headers
-    assert_sealed(client,h,url)
+    assert_sealed(client, h, url)
