@@ -34,7 +34,7 @@ import {
   ChartInfo,
 } from "./ui.jsx";
 import { request, labels, clear, startSession, preview } from "./service.mjs";
-import { active, repo, retry } from "./runs.mjs";
+import { active, retry } from "./runs.mjs";
 import { Setup, Confirm } from "./setup.jsx";
 const dashboard = (name) =>
   React.lazy(() =>
@@ -204,7 +204,7 @@ function Dialogs() {
             leaving.
           </Info>
           <a
-            href={repo + "#readme"}
+            href="/docs/"
             target="_blank"
             rel="noreferrer"
             className="btn"

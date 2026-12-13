@@ -52,7 +52,7 @@ class Throttle:
         self.calls = collections.deque()
         self.block = 0
 
-    async def wait(self, tokens):
+    async def wait(self, tokens, notify=None):
         while True:
             now = time.monotonic()
             while self.calls and self.calls[0][0] <= now - 60:
@@ -65,6 +65,9 @@ class Throttle:
             ):
                 self.calls.append((now, tokens))
                 return
+            if notify:
+                notify()
+                notify = None
             await asyncio.sleep(
                 max(
                     0.05,
@@ -422,7 +425,15 @@ class Job:
                 raise Failure(
                     "Model paused after repeated errors. Retry after 30 seconds."
                 )
-            await guard.wait(inputs + limit)
+            await guard.wait(
+                inputs + limit,
+                lambda: self.emit(
+                    "provider.waiting",
+                    title=self.questions[row["question"]]["title"],
+                    category=row["category"],
+                    model=m["key"],
+                ),
+            )
             async with s.slots, guard.slots, pool.global_slots:
                 if not s.active or self.state != "running":
                     raise asyncio.CancelledError
@@ -485,7 +496,13 @@ class Job:
                     if e.status != 429 or n == 2 or e.delay > 90:
                         raise
                     retry = max(e.delay, 2**n + random.random() * 0.5)
-                    guard.block = time.monotonic() + retry
+                    guard.block = max(guard.block, time.monotonic() + retry)
+                    self.emit(
+                        "provider.waiting",
+                        title=self.questions[row["question"]]["title"],
+                        category=row["category"],
+                        model=m["key"],
+                    )
                 except BaseException:
                     self.ledger.settle(m["key"], cap, None)
                     raise

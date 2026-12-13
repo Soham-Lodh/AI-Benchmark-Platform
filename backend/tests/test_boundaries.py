@@ -129,3 +129,18 @@ def test_bad_metering_stays_unknown():
         )
         is None
     )
+
+
+def test_throttle_announces_wait_once(monkeypatch):
+    import asyncio, time
+    from app.engine import Throttle
+
+    async def run():
+        monkeypatch.setenv("MB_RPM", "1")
+        guard = Throttle()
+        guard.calls.append((time.monotonic() - 59.96, 1))
+        notices = []
+        await guard.wait(1, lambda: notices.append("waiting"))
+        assert notices == ["waiting"] and len(guard.calls) == 1
+
+    asyncio.run(run())

@@ -70,7 +70,7 @@ export function apiOrigin(input) {
   }
   return url.origin;
 }
-const apiBase = apiOrigin(
+export const apiBase = apiOrigin(
   import.meta.env?.VITE_API_ORIGIN || "http://127.0.0.1:8000",
 );
 let token = "",

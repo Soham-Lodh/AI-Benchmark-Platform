@@ -1,0 +1,337 @@
+import { readFileSync } from "node:fs";
+const template = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+const catalog = JSON.parse(
+  readFileSync(new URL("./public/catalog.json", import.meta.url)),
+);
+const disclosure =
+  "https://github.com/Soham-Lodh/AI-Benchmark-Platform/security/advisories/new";
+const pages = {
+  "": [
+    "Home",
+    "Compare AI models on reasoning, accuracy, latency and cost with a shared set of tasks. Inspect each grade and export your benchmark.",
+  ],
+  methodology: [
+    "Methodology",
+    "How ModelBench measures accuracy, partial credit, uncertainty and cost on shared questions.",
+    [
+      "A fair comparison starts with the same questions",
+      "Each candidate gets the same seeded task and response contract. A model without the required capabilities may skip a task. Check effective temperature, output limits and tools in the report before comparing.",
+    ],
+    [
+      "Read the denominator first",
+      "Accuracy counts fully correct answers among graded trials. Coverage divides graded by completed trials. End-to-end success divides fully correct by scheduled trials. A model that answers one of ten questions correctly and skips nine can show 100% accuracy and only 10% end-to-end success.",
+    ],
+    [
+      "What counts as correct?",
+      "A fraction such as 1/2 and the percentage 50% can both satisfy a numeric target of 0.5. Chart tasks specify tolerances before evaluation. Unsupported or conflicting answers can go to manual review. The original grade remains available.",
+    ],
+    [
+      "Check the difference",
+      "Pairwise gaps compare jointly graded questions and group repeated trials. At 20 or more distinct questions with varying differences, the dashboard shows an exploratory 95% interval from 2,000 resamples. Exact sign tests use at least six non-ties and adjust for multiple pairs. These cutoffs do not prove the sample is representative.",
+    ],
+    [
+      "Read the trade-offs",
+      "On shared graded tasks the frontier identifies models for which no other measured model improves accuracy, cost or median latency without sacrificing another measure. Total spend can include failed or excluded calls.",
+    ],
+    [
+      "Confidence is a separate prediction",
+      "In long-context mode, a model chooses a verdict and gives its probability of being correct. Brier score averages squared probability errors. For an 80% confidence answer, the error is 0.04 if correct and 0.64 if wrong. Lower is better.",
+    ],
+  ],
+  providers: [
+    "Providers",
+    "Connect OpenAI, Google Gemini, Anthropic Claude or Groq and discover which models your key can list.",
+    ...[
+      ["OpenAI", "Responses"],
+      ["Google Gemini", "generateContent"],
+      ["Anthropic Claude", "Messages"],
+      ["Groq", "Chat Completions"],
+    ].map(([name, api]) => [
+      name,
+      "ModelBench requests the model catalog using your " +
+        name +
+        " credential and uses the " +
+        api +
+        " endpoint for generation. " +
+        {
+          OpenAI:
+            "Embeddings and audio-only models are excluded from text trials.",
+          "Google Gemini":
+            "Check output limits and supported generation methods on the selected ID.",
+          "Anthropic Claude":
+            "Choose the exact model revision for a repeatable comparison.",
+          Groq: "Account limits and pricing may vary. Confirm eligibility in your provider account before using free-only mode.",
+        }[name],
+    ]),
+    [
+      "Discovery and verification",
+      "Listing a model does not guarantee inference access. You can enter an exact ID if discovery is unavailable. An optional text probe is a separate potentially billable request.",
+    ],
+  ],
+  categories: [
+    "Categories",
+    "Explore 300 base questions and 3,000 seeded variants across 15 categories. Difficulty bands are estimates awaiting human calibration.",
+    ...Object.entries(catalog.categories).map(([key, v]) => [
+      v.name,
+      v.count +
+        " base questions. Examples include " +
+        catalog.items
+          .filter((x) => x.category === key)
+          .slice(-2)
+          .map((x) => x.title)
+          .join(" and ") +
+        ".",
+    ]),
+  ],
+  docs: [
+    "Docs",
+    "Run a reproducible AI benchmark, control spending and take your evidence with you.",
+    [
+      "1. Try the workflow",
+      "Open the workspace and choose Try a sample run. Precomputed responses illustrate grading without using a key. They cannot predict real model performance.",
+    ],
+    [
+      "2. Connect a provider",
+      "Use a limited project key. Choose available models or add an exact model ID. If available, enforce a spending cap with your provider.",
+    ],
+    [
+      "3. Define a fair run",
+      "Choose questions and difficulty, then set a seed, output cap and repetitions. Review rates and the strict budget. Confirmation starts live requests. Paid calls can outlive cancellation.",
+    ],
+    [
+      "4. Review and export",
+      "Inspect every prompt, response, grade and usage record. Export JSON for reanalysis, CSV for spreadsheets or HTML and PDF for review. Save your files before refreshing or ending a session.",
+    ],
+    [
+      "Run it locally",
+      'See the <a href="https://github.com/Soham-Lodh/AI-Benchmark-Platform#readme">installation instructions</a> for independent React and FastAPI setup.',
+    ],
+  ],
+  faq: [
+    "FAQ",
+    "Practical answers about AI evaluation, usage costs and temporary benchmark sessions.",
+    [
+      "Do I need a paid key?",
+      "Sample playback needs no key. Live benchmarks require a supported API key. Check pricing with your provider before approving a run.",
+    ],
+    [
+      "Can a wrong answer be reconsidered?",
+      "Open the task inspector, compare the submitted answer with the acceptance conditions and record a manual score and reason. Reports retain the automated judgment.",
+    ],
+    [
+      "Which model should I use?",
+      "Start from the tasks you actually need. Compare matched accuracy, coverage, error rates, median latency and estimated spend. There is no universal winner.",
+    ],
+    [
+      "Is model-generated code executed?",
+      "No. Coding questions use tracing and debugging. Only restricted SQL runs against synthetic in-memory tables. Agent tools affect simulated state.",
+    ],
+    [
+      "What happens if I refresh?",
+      "This tab loses access to its temporary session. The backend clears the abandoned session after missed heartbeats. Export reports and use End session before leaving.",
+    ],
+  ],
+  privacy: [
+    "Privacy",
+    "How ModelBench handles credentials, model responses and downloadable reports.",
+    [
+      "Public browsing",
+      "These guides require no session and load no analytics or third-party scripts. Your web host may still process connection metadata.",
+    ],
+    [
+      "Workspace data",
+      "The browser sends your key to the configured API, which keeps credentials and results in process memory. It sends model prompts to the provider you choose. Enabling a judge shares candidate text and grading criteria with that provider. Provider retention policies apply.",
+    ],
+    [
+      "When access ends",
+      "End session stops work where possible and clears server references. Defaults are two minutes without heartbeat, 30 minutes idle or eight hours total. Refreshing loses access. Physical erasure from memory cannot be guaranteed.",
+    ],
+    [
+      "Your files",
+      "Exports can contain prompts and model responses. You control downloaded copies. Keep them private and never paste secrets in review notes or model IDs.",
+    ],
+  ],
+  security: [
+    "Security",
+    "Understand the safeguards for paid API keys, the limits of budget estimates and how to disclose a concern.",
+    [
+      "Before entering a key",
+      "Use a trusted HTTPS deployment or a local copy. Check the API destination shown in the connection dialog. Use scoped, revocable credentials with provider-side quotas. Revoke a suspected exposed key at the provider immediately.",
+    ],
+    [
+      "Spending limits",
+      "Dollar limits use estimates and reported token counts. Free-tier declarations and custom rates depend on your account. Incorrect rates, unreported usage or delayed billing can lead to higher charges.",
+    ],
+    [
+      "Report a concern",
+      'Use the <a href="' +
+        disclosure +
+        '">private GitHub reporting form</a> if enabled. Otherwise ask the maintainer for a private contact channel without posting details. Never attach live keys, session tokens or private reports.',
+    ],
+  ],
+};
+function surface() {
+  let paths = "";
+  const pt = (x, y) => [
+    276 + 128 * (x - y),
+    246 +
+      59 * (x + y) -
+      170 * Math.exp(-((x - 0.15) ** 2 + (y + 0.16) ** 2) * 3.3) -
+      76 * Math.exp(-((x + 0.69) ** 2 + (y - 0.35) ** 2) * 6) +
+      9 * Math.sin(5 * x - 2 * y),
+  ];
+  const line = (x, y) => pt(x, y).map(Math.round).join(",");
+  for (let j = 0; j <= 40; j++) {
+    const y = j / 20 - 1;
+    const a = Array.from({ length: 51 }, (_, i) => line(i / 25 - 1, y)).join(
+      " ",
+    );
+    paths +=
+      '<polyline points="' +
+      a +
+      '" stroke="' +
+      (j % 5 ? "#a9927d" : "#f2f4f3") +
+      '" opacity="' +
+      (j % 5 ? 0.64 : 0.95) +
+      '"/>';
+  }
+  for (let j = 0; j <= 20; j++)
+    paths +=
+      '<polyline points="' +
+      Array.from({ length: 41 }, (_, i) => line(j / 10 - 1, i / 20 - 1)).join(
+        " ",
+      ) +
+      '" stroke="#a9927d" opacity=".42"/>';
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 552 390" fill="none"><path d="M20 249 276 131 532 249 276 367Z" fill="#49111c" opacity=".4"/>' +
+    paths +
+    '<path d="M316 27V247M187 188l129 59 128-59" stroke="#f2f4f3" stroke-dasharray="3 5"/><circle cx="316" cy="86" r="11" stroke="#f2f4f3"/><circle cx="316" cy="86" r="5" fill="#f2f4f3"/></svg>'
+  );
+}
+const home =
+  '<div class="hero"><div><span class="eyebrow">AI model evaluation</span><h1>Same questions.<br><em>Clear trade-offs.</em></h1><p>Compare reasoning, accuracy, latency and cost on the same tasks. Inspect every answer before you choose a model.</p><div class="actions"><a class="cta" href="/workspace/">Start a benchmark →</a><a href="/methodology/">How scoring works →</a></div></div><figure><img src="/surface.svg" width="552" height="390" alt="" fetchpriority="high"><figcaption>300 base questions &nbsp; · &nbsp; 15 categories &nbsp; · &nbsp; 4 providers</figcaption></figure></div><div class="grid">' +
+  [
+    [
+      "providers",
+      "Bring your own key",
+      "Connect OpenAI, Gemini, Claude or Groq. Set spending limits before you run.",
+    ],
+    [
+      "categories",
+      "Test the skills you need",
+      "Choose from 3,000 seeded variations, from causal inference to agent planning.",
+    ],
+    [
+      "docs",
+      "Inspect the evidence",
+      "Review the exact questions, grading decisions and real usage. Export four report formats.",
+    ],
+  ]
+    .map(
+      ([slug, h, p], i) =>
+        '<a href="/' +
+        slug +
+        '/"><span class="num">0' +
+        (i + 1) +
+        " →</span><h3>" +
+        h +
+        "</h3><p>" +
+        p +
+        "</p></a>",
+    )
+    .join("") +
+  "</div>";
+const esc = (s) =>
+  s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
+export function guides(site) {
+  const files = new Map([["surface.svg", surface()]]);
+  const paths = [];
+  const links = Object.entries(pages)
+    .filter(([k]) => k)
+    .map(([k, [title]]) => '<a href="/' + k + '/">' + title + "</a>")
+    .join("");
+  for (const [slug, [title, desc, ...sections]] of Object.entries(pages)) {
+    const path = slug ? slug + "/" : "",
+      url = site + "/" + path;
+    const headline = slug
+      ? title + " · ModelBench"
+      : "ModelBench — Compare AI model accuracy, latency and cost";
+    const ld = {
+      "@context": "https://schema.org",
+      "@type": slug ? "WebPage" : "WebApplication",
+      name: headline,
+      description: desc,
+      ...(site ? { url } : {}),
+      ...(!slug
+        ? {
+            applicationCategory: "DeveloperApplication",
+            operatingSystem: "Web",
+          }
+        : {}),
+    };
+    const meta =
+      "<title>" +
+      headline +
+      '</title><meta name="description" content="' +
+      esc(desc) +
+      '"><meta property="og:title" content="' +
+      headline +
+      '"><meta property="og:description" content="' +
+      esc(desc) +
+      '"><meta property="og:type" content="website">' +
+      (site
+        ? '<link rel="canonical" href="' +
+          url +
+          '"><meta property="og:url" content="' +
+          url +
+          '">'
+        : '<meta name="robots" content="noindex">') +
+      '<script type="application/ld+json">' +
+      JSON.stringify(ld) +
+      "</script>";
+    const body = slug
+      ? '<article><a class="eyebrow" href="/">← ModelBench</a><h1>' +
+        title +
+        '</h1><p class="lead">' +
+        desc +
+        "</p>" +
+        sections
+          .map(([h, p]) =>
+            slug === "faq"
+              ? "<details><summary>" +
+                h +
+                "</summary><p>" +
+                p +
+                "</p></details>"
+              : "<section><h2>" +
+                esc(h) +
+                "</h2><p>" +
+                (slug === "categories" ? esc(p) : p) +
+                "</p></section>",
+          )
+          .join("") +
+        '<div class="actions"><a class="cta" href="/workspace/">Open workspace →</a></div></article>'
+      : home;
+    files.set(
+      path + "index.html",
+      template
+        .replace("<!--metadata-->", meta)
+        .replace("<!--content-->", body)
+        .replace("<!--links-->", links),
+    );
+    paths.push(url);
+  }
+  files.set(
+    "robots.txt",
+    "User-agent: *\nAllow: /\n" +
+      (site ? "Sitemap: " + site + "/sitemap.xml\n" : ""),
+  );
+  if (site)
+    files.set(
+      "sitemap.xml",
+      '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+        paths.map((url) => "<url><loc>" + url + "</loc></url>").join("") +
+        "</urlset>",
+    );
+  return files;
+}

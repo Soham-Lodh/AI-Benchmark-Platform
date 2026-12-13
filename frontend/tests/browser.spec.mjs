@@ -5,7 +5,7 @@ test.beforeEach(async ({ request }) => {
 });
 test("Mocked provider to SSE progress, review and report", async ({ page }) => {
   const button = (name) => page.getByRole("button", { name, exact: true });
-  await page.goto("/");
+  await page.goto("/workspace/");
   await button("OpenAI").click();
   await page.getByLabel("API key", { exact: true }).fill("offline-fixture");
   await button("Connect provider").click();
@@ -38,7 +38,7 @@ test("Mocked provider to SSE progress, review and report", async ({ page }) => {
   await expect(page.getByText("Session ended", { exact: true })).toBeVisible();
 });
 test("Samples, cancellation, navigation and filters", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/workspace/");
   await page.getByText("Try a sample run").click();
   await page.getByText("Start sample").click();
   await page.getByText("Cancel run").click();
@@ -54,7 +54,7 @@ test("Samples, cancellation, navigation and filters", async ({ page }) => {
 
 test("Manual model pricing and explicit free tier", async ({ page }) => {
   const button = (name) => page.getByRole("button", { name, exact: true });
-  await page.goto("/");
+  await page.goto("/workspace/");
   await button("OpenAI").click();
   await page.getByLabel("API key", { exact: true }).fill("offline-fixture");
   await button("Connect provider").click();
@@ -77,4 +77,70 @@ test("Manual model pricing and explicit free tier", async ({ page }) => {
   await expect(
     page.getByRole("dialog").getByText("$0.00").first(),
   ).toBeVisible();
+});
+
+test("Public documentation is separate from the private workspace", async ({
+  page,
+}) => {
+  const calls = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) calls.push(r.url());
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "Same questions.",
+  );
+  await page
+    .getByRole("link", { name: "How scoring works", exact: false })
+    .click();
+  await expect(page).toHaveTitle(/Methodology/);
+  expect(calls).toEqual([]);
+  await page
+    .getByRole("link", { name: /Open workspace/ })
+    .first()
+    .click();
+  await expect(page.locator("meta[name=robots]")).toHaveAttribute(
+    "content",
+    /noindex/,
+  );
+  await expect(page.getByText("New benchmark", { exact: true })).toBeVisible();
+});
+
+test("Matched insights, cost filter and privacy checks", async ({ page }) => {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.goto("/workspace/");
+  await button("OpenAI").click();
+  await page.getByLabel("API key", { exact: true }).fill("offline-fixture");
+  await button("Connect provider").click();
+  await page
+    .getByRole("checkbox", { name: /^gpt-4.1-mini / })
+    .first()
+    .check();
+  await page.getByRole("checkbox", { name: /^gpt-4.1-mini-2025/ }).check();
+  await button("Done").click();
+  await button("Run benchmark").click();
+  await button("Confirm and run").click();
+  await expect(page.getByText("Paired accuracy differences")).toBeVisible({
+    timeout: 20000,
+  });
+  await expect(page.getByText(/jointly graded trials/)).toBeVisible();
+  await page.getByLabel("Compare accuracy against").selectOption("median");
+  await page.getByLabel("Maximum matched spend per model (USD)").fill("0");
+  await expect(page.getByText(/No model with known cost/)).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      [
+        document.body.innerText,
+        document.cookie,
+        JSON.stringify(localStorage),
+        JSON.stringify(sessionStorage),
+        location.href,
+      ].join(""),
+    ),
+  ).not.toContain("offline-fixture");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBeLessThanOrEqual(1);
 });

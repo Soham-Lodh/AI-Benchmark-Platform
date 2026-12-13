@@ -286,6 +286,7 @@ function Running({ r }) {
                           "task.started": r.sample
                             ? "Sample response"
                             : "Request sent",
+                          "provider.waiting": "Rate limit wait",
                           "evaluation.started": "Grading",
                         }[e.event] ||
                         "Queued"}

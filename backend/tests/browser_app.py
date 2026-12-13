@@ -53,6 +53,8 @@ def offline(key):
 PROVIDERS.update({name: offline for name in PROVIDERS})
 PROVIDERS["openai"] = Fixture
 if __name__ == "__main__":
+    # Several synthetic 30-task runs can finish in a single minute.
+    os.environ.update(MB_RPM="5000", MB_TPM="100000000")
     import uvicorn
 
     port = int(

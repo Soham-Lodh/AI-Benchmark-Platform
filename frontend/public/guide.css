@@ -1,0 +1,245 @@
+:root {
+  color-scheme: dark;
+  background: #0a0908;
+  color: #f2f4f3;
+  font:
+    16px/1.55 system-ui,
+    sans-serif;
+  --sand: #a9927d;
+  --line: color-mix(in srgb, #a9927d 28%, transparent);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  width: min(1180px, 90%);
+  margin: auto;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:focus-visible,
+summary:focus-visible {
+  outline: 3px solid var(--sand);
+  outline-offset: 5px;
+}
+.skip {
+  position: absolute;
+  top: -120px;
+}
+.skip:focus {
+  top: 1rem;
+  background: #49111c;
+  padding: 1rem;
+}
+header,
+footer,
+nav,
+.brand,
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 1.7rem;
+}
+header,
+footer {
+  justify-content: space-between;
+  padding: 1.35rem 0;
+  border-bottom: 1px solid var(--line);
+}
+nav,
+.actions {
+  flex-wrap: wrap;
+}
+.brand {
+  font-weight: 650;
+  letter-spacing: -0.05em;
+  font-size: 1.34rem;
+  gap: 0.55rem;
+}
+nav,
+.enter,
+footer {
+  font-size: 0.91rem;
+}
+.enter {
+  padding: 0.6rem 1rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--line);
+}
+a:hover,
+summary:hover {
+  color: var(--sand);
+}
+.hero {
+  display: grid;
+  grid-template-columns: 1.14fr 1fr;
+  align-items: center;
+  padding: clamp(3rem, 7vw, 7rem) 0;
+  gap: 1rem;
+}
+.eyebrow,
+.num {
+  font:
+    600 0.75rem ui-monospace,
+    monospace;
+  letter-spacing: 0.13em;
+  color: var(--sand);
+  text-transform: uppercase;
+}
+h1,
+h2,
+h3 {
+  line-height: 1.08;
+  letter-spacing: -0.047em;
+  margin: 0;
+  font-weight: 570;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(2.6rem, 5.3vw, 4.95rem);
+  margin: 1.15rem 0;
+}
+h1 em {
+  font-style: normal;
+  color: var(--sand);
+}
+p {
+  color: color-mix(in srgb, #f2f4f3 78%, #0a0908);
+  margin: 1rem 0;
+}
+.hero p,
+.lead {
+  font-size: clamp(1.05rem, 1.45vw, 1.23rem);
+  max-width: 47ch;
+}
+.actions {
+  margin-top: 2rem;
+  font-weight: 550;
+  gap: 1.4rem;
+}
+.cta {
+  padding: 0.92rem 1.27rem;
+  color: #0a0908;
+  background: #f2f4f3;
+  border-radius: 0.6rem;
+}
+.cta:hover {
+  color: #0a0908;
+  background: var(--sand);
+}
+figure {
+  margin: 0;
+}
+figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+figcaption {
+  text-align: center;
+  font-size: 0.84rem;
+  color: var(--sand);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--line);
+  padding: 2.3rem 0 4rem;
+  gap: 2.4rem;
+}
+.grid a {
+  display: block;
+}
+h3 {
+  font-size: 1.48rem;
+  margin: 1rem 0 0.5rem;
+}
+.grid p {
+  font-size: 0.97rem;
+}
+.grid a:hover .num {
+  color: #f2f4f3;
+}
+article {
+  max-width: 760px;
+  margin: 5vw auto;
+  padding: 2rem 0;
+}
+article h1 {
+  font-size: clamp(2.5rem, 5vw, 4rem);
+}
+article section,
+details {
+  border-top: 1px solid var(--line);
+  margin-top: 1.7rem;
+  padding: 1.5rem 0 0.2rem;
+}
+article h2,
+summary {
+  font-size: 1.27rem;
+  font-weight: 600;
+}
+summary {
+  cursor: pointer;
+}
+article p a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+article p {
+  line-height: 1.75;
+}
+footer {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  padding: 1.8rem 0 3rem;
+  align-items: start;
+  color: var(--sand);
+}
+footer nav {
+  gap: 0.7rem 1.3rem;
+}
+@media (max-width: 800px) {
+  header {
+    flex-wrap: wrap;
+    gap: 0.9rem;
+  }
+  header nav {
+    order: 3;
+    width: 100%;
+    gap: 1.3rem;
+  }
+  .brand {
+    font-size: 1.2rem;
+  }
+  .enter {
+    font-size: 0.83rem;
+    padding: 0.5rem 0.7rem;
+  }
+  .hero,
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .grid {
+    gap: 1.6rem;
+  }
+  figure {
+    max-width: 450px;
+    margin: auto;
+  }
+  footer {
+    display: block;
+  }
+  footer nav {
+    margin-top: 1rem;
+  }
+  .hero h1 {
+    font-size: clamp(2.6rem, 9vw, 4.4rem);
+  }
+  .actions {
+    font-size: 0.94rem;
+    gap: 1rem;
+  }
+}

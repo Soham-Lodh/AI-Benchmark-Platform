@@ -30,11 +30,13 @@ export async function watch(run) {
         ...snapshot,
         events: history,
         stage:
-          event?.event === "task.started"
-            ? phases[event.role]
-            : event?.event === "evaluation.started"
-              ? "Grading response"
-              : "Updating analytics",
+          event?.event === "provider.waiting"
+            ? "Waiting for rate limit reset"
+            : event?.event === "task.started"
+              ? phases[event.role]
+              : event?.event === "evaluation.started"
+                ? "Grading response"
+                : "Updating analytics",
       });
     },
     control.signal,
