@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { request, subscribe, startSession, clear } from "../src/service.mjs";
 
 test(
-  "React service talks to a separate offline API, reuses the connection and exports one model",
+  "React service talks to a separate offline API, isolates executions and exports one model",
   { timeout: 30000 },
   async (t) => {
     const base = "http://127.0.0.1:8000";
@@ -74,6 +74,12 @@ test(
       await subscribe(run, (v) => frames.push(v), AbortSignal.timeout(10000));
       assert.ok(frames.some((f) => f.snapshot.state === "running"));
       assert.equal(frames.at(-1).snapshot.state, "completed");
+      assert.ok(frames.slice(0, -1).every((frame) => !frame.archive));
+      const archive = frames.at(-1).archive;
+      assert.equal(archive.report.id, run);
+      assert.equal(archive.rows.length, 6);
+      assert.ok(!JSON.stringify(archive).includes("offline-fixture"));
+      assert.deepEqual(archive, await request(url + "/report?format=json"));
       const results = await request(url + "/results");
       assert.equal(results.rows.length, 6);
       assert.equal(Object.keys(results.questions).length, 3);
@@ -115,6 +121,11 @@ test(
           assert.equal(reviewed.reviews[0].score, 0.5);
         }
       }
+      await assert.rejects(launch(cfg), /Execution finished/);
+      await request("sessions/current",null,{method:"DELETE"});
+      clear();
+      await startSession();
+      await request("providers/connect", {provider,key:"offline-fixture"});
       const second = await launch(cfg);
       await request("benchmarks/" + second + "/cancel", {});
       assert.equal((await request("benchmarks/" + second)).state, "cancelled");

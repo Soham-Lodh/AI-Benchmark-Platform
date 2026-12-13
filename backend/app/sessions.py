@@ -1,10 +1,13 @@
-import asyncio, time, os, secrets, collections
+import asyncio, time, os, secrets, collections, hmac
 from .providers import Failure
 from .engine import Resources
 
 
 class Session:
-    def __init__(self, pool):
+    def __init__(self, pool, batch=False):
+        self.batch = batch
+        self.sealed = False
+        self.redactions = []
         self.created = self.last = self.beat = time.monotonic()
         self.active = True
         self.providers = {}
@@ -24,7 +27,7 @@ class Session:
         self.streams = 0
 
     def available_call(self):
-        if not self.active or self.remaining() <= 0:
+        if self.sealed or not self.active or self.remaining() <= 0:
             raise Failure("Session ended.", 401)
         if self.dispatched >= int(os.getenv("MB_TOTAL_REQUESTS", "6000")):
             raise Failure("Session request limit reached.", 429)
@@ -53,12 +56,40 @@ class Session:
     def available(self):
         if not self.active:
             raise Failure("Session ended.", 401)
+        if self.sealed:
+            raise Failure("Execution finished. Start a fresh session.", 409)
         if self.busy():
             raise Failure("Wait for the current run or cancel it first.", 409)
+
+    def _fingerprint(self, text):
+        return hmac.digest(self.auth.encode(), text.encode(), "sha256")
+
+    async def seal(self):
+        # No awaits between marking the session and detaching all clients.
+        if self.sealed:
+            return
+        self.sealed = True
+        providers, self.providers = self.providers, {}
+        for p in providers.values():
+            headers = p.client.headers
+            key = (headers.get("authorization", "").removeprefix("Bearer ")
+                   or headers.get("x-api-key") or headers.get("x-goog-api-key"))
+            # Continue rejecting pasted credentials in review notes without
+            # retaining a usable key. Review notes are capped at 500 characters.
+            if key and self.active:
+                self.redactions.append((len(key), self._fingerprint(key)))
+            headers.clear()
+        await asyncio.gather(*(p.close() for p in providers.values()), return_exceptions=True)
 
     def secrets_in(self, text):
         if self.auth and self.auth in text:
             return True
+        if self.sealed:
+            return any(
+                hmac.compare_digest(self._fingerprint(text[i:i+size]), digest)
+                for size, digest in self.redactions
+                for i in range(len(text) - size + 1)
+            )
         return any(
             k in text
             for p in self.providers.values()
@@ -86,6 +117,7 @@ class Session:
         self.intents.clear()
         self.probes.clear()
         self.auth = ""
+        self.redactions.clear()
 
 
 class Store:
@@ -94,7 +126,7 @@ class Store:
         self.pool = Resources()
         self.creates = collections.deque()
 
-    def new(self):
+    def new(self, batch=False):
         now = time.monotonic()
         while self.creates and self.creates[0] < now - 60:
             self.creates.popleft()
@@ -105,7 +137,7 @@ class Store:
             raise Failure("Session capacity reached. Retry shortly.", 429)
         self.creates.append(now)
         token = secrets.token_urlsafe(36)
-        self.items[token] = Session(self.pool)
+        self.items[token] = Session(self.pool, batch)
         self.items[token].auth = token
         return token
 

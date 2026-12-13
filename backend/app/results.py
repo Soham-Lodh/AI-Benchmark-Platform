@@ -269,10 +269,15 @@ def entries(snap):
         yield r["model"] + " · " + r["question"] + " · Trial " + str(r["trial"]), r
 
 
-def render(snap, fmt):
+def summarize(snap):
     snap["metrics"] = metrics(snap["rows"])
     snap["analysis"] = analyze(snap["rows"])
     snap["methodology"] = NOTES
+    return snap
+
+
+def render(snap, fmt):
+    summarize(snap)
     if fmt == "json":
         return json.dumps(
             snap, indent=2, ensure_ascii=False

@@ -1,5 +1,31 @@
+@font-face {
+  font-family: "Fira Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/fira-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Fira Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/fira-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Fira Sans";
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/fira-600.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Fira Sans";
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/fira-700.woff2") format("woff2");
+}
 /* Shared by static guides and the workspace, including nested scrolling areas. */
 html {
+  --ui-font: "Fira Sans", system-ui, sans-serif;
+  font-family: var(--ui-font);
   color-scheme: dark;
   background-color: #0a0908;
   scrollbar-color: #a9927d #0a0908;

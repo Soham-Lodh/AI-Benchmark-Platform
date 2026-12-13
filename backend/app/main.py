@@ -169,9 +169,13 @@ async def session(req: Request):
         r"Bearer [A-Za-z0-9_-]{48}", req.headers.get("authorization", "")
     ):
         raise Failure("Session required.", 401)
-    return await app.state.store.get(
+    s = await app.state.store.get(
         token(req), not req.url.path.endswith(("/heartbeat", "/events"))
     )
+    if s.sealed and (req.url.path.startswith("/api/providers/") or
+                     req.url.path in ("/api/benchmarks/estimate", "/api/benchmarks") and req.method == "POST"):
+        raise Failure("Execution finished. Start a new session.", 409)
+    return s
 
 
 @app.get("/healthz")
@@ -181,8 +185,10 @@ async def ready():
 
 
 @app.post("/api/sessions")
-async def create():
-    return dict(token=app.state.store.new(), heartbeat=15)
+async def create(batch: bool = False):
+    # Existing programmatic batch clients can explicitly request a reusable
+    # session at creation. A sealed session can never switch back to execution.
+    return dict(token=app.state.store.new(batch), heartbeat=15, batch=batch)
 
 
 @app.post("/api/sessions/heartbeat")
@@ -499,7 +505,9 @@ async def cancel(key: str, s=Depends(session)):
 
 
 @app.get("/api/benchmarks/{key}/events")
-async def events(key: str, req: Request, s=Depends(session)):
+async def events(
+    key: str, req: Request, include_report: bool = False, s=Depends(session)
+):
     j = s.job(key)
     last = req.headers.get("last-event-id", "0") or "0"
     if not re.fullmatch("[0-9]{1,16}", last):
@@ -521,13 +529,27 @@ async def events(key: str, req: Request, s=Depends(session)):
         while s.active:
             j.signal.clear()
             new = [v for v in j.events if v["seq"] > cursor]
-            if new or j.state != "running":
+            if j.state == "finalizing":
+                await j.signal.wait()
+                continue
+            if new or j.state not in ("running", "cancelling"):
                 cursor = j.sequence
                 payload = dict(
                     snapshot=j.info(), events=new, expiring=s.remaining() < 60
                 )
-                yield f"id: {cursor}\ndata: {json.dumps(payload)}\n\n"
-                if j.state != "running":
+                # Deliver the report with the terminal event. A client that loses
+                # its session immediately afterwards needs no authenticated reads.
+                state = j.state
+                if include_report and state in ("completed", "cancelled"):
+                    snap = report_snapshot(s, j)
+                    payload["snapshot"] = snap["report"]
+                    encoded = await s.pool.cpu(completion_frame, payload, snap)
+                    if not s.active:
+                        return
+                else:
+                    encoded = json.dumps(payload)
+                yield f"id: {cursor}\ndata: {encoded}\n\n"
+                if state not in ("running", "cancelling"):
                     return
             try:
                 await asyncio.wait_for(j.signal.wait(), 10)
@@ -622,11 +644,8 @@ async def report(
         s.exporting = False
 
 
-async def export_snapshot(s, key, model, format):
-    j = s.job(key)
-    if model and model not in j.models:
-        raise Failure("Model not in this run.", 404)
-    snap = copy.deepcopy(
+def report_snapshot(s, j):
+    return copy.deepcopy(
         dict(
             report=j.info(),
             manifest=j.manifest,
@@ -635,9 +654,19 @@ async def export_snapshot(s, key, model, format):
             session_probes_separate=s.probes,
         )
     )
+
+
+def completion_frame(payload, snap):
+    payload["archive"] = results.summarize(snap)
+    return json.dumps(payload, separators=(",", ":"))
+
+
+async def export_snapshot(s, key, model, format):
+    j = s.job(key)
+    if model and model not in j.models:
+        raise Failure("Model not in this run.", 404)
+    snap = report_snapshot(s, j)
     if model is not None:
-        if model not in j.models:
-            raise Failure("Model not in this run.", 404)
         results.single_model(snap, model)
     data, mime = await s.pool.cpu(results.render, snap, format)
     return Response(

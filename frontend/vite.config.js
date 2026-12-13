@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig, loadEnv } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import { guides } from "./site.mjs";
@@ -28,6 +29,16 @@ export default defineConfig(({ mode, command }) => {
   if (site && (!site.startsWith("https://") || !api.startsWith("https://")))
     throw Error("Public sites require HTTPS for the site and API.");
   const files = guides(site);
+  // Serve exactly the same local WOFF2 faces in the guides and workspace.
+  const fontRoot = "node_modules/@fontsource/fira-sans/";
+  for (const weight of [400, 500, 600, 700])
+    files.set(
+      "fonts/fira-" + weight + ".woff2",
+      readFileSync(
+        fontRoot + "files/fira-sans-latin-" + weight + "-normal.woff2",
+      ),
+    );
+  files.set("fonts/license.txt", readFileSync(fontRoot + "LICENSE"));
   const policy =
     "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' " +
     api +
@@ -56,6 +67,7 @@ export default defineConfig(({ mode, command }) => {
                 svg: "image/svg+xml",
                 xml: "application/xml",
                 txt: "text/plain",
+                woff2: "font/woff2",
               }[file.split(".").pop()] + "; charset=utf-8",
             );
             res.end(files.get(file));

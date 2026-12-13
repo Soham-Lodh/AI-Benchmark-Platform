@@ -19,8 +19,6 @@ import {
   RefreshCw,
   ChevronRight,
 } from "lucide-react";
-import "@fontsource-variable/inter";
-import "@fontsource-variable/manrope";
 import "./style.css";
 import {
   useApp,
@@ -34,7 +32,7 @@ import {
   ChartInfo,
 } from "./ui.jsx";
 import { request, labels, clear, startSession, preview } from "./service.mjs";
-import { active, retry } from "./runs.mjs";
+import { active, stop } from "./runs.mjs";
 import { Setup, Confirm } from "./setup.jsx";
 const dashboard = (name) =>
   React.lazy(() =>
@@ -112,19 +110,36 @@ function Dialogs() {
           <Info>
             {preview
               ? "Samples stay in this tab. No provider credentials are collected."
-              : "Credentials and results live in server memory until you end the session, miss heartbeats for two minutes, are idle for 30 minutes, or reach eight hours. Refreshing loses access."}
+              : "Provider keys are removed when a live benchmark ends. Report tools expire after two minutes without a heartbeat, 30 minutes idle or eight hours total. The report stays readable in this tab until you clear it, refresh or leave."}
           </Info>
           <Button icon={Power} onClick={() => open("end")}>
             End session
           </Button>
         </Modal>
       );
+    case "clear":
+      return (
+        <Modal title="Clear reports?">
+          <p>
+            This removes all reports from this tab. Export any you want to keep
+            first.
+          </p>
+          <Button
+            kind="danger"
+            onClick={() => window.dispatchEvent(new Event("cleared"))}
+          >
+            Clear all reports
+          </Button>
+          <Button onClick={close}>Keep reports</Button>
+        </Modal>
+      );
     case "end":
       return (
         <Modal title="End this session?">
           <p>
-            Any running benchmarks will stop. Unsaved results and connected keys
-            will be removed. Export your reports first.
+            Active work will stop and provider keys will be removed. Completed
+            and partial reports stay in this tab until you clear them, refresh
+            or leave.
           </p>
           <Button
             kind="danger"
@@ -132,9 +147,14 @@ function Dialogs() {
             onClick={async () => {
               wait(true);
               try {
+                const running = Object.values(runs).find(active);
+                if (running) {
+                  await stop(running);
+                  go("/runs/" + running.id);
+                }
                 if (!preview)
                   await request("sessions/current", null, { method: "DELETE" });
-                window.dispatchEvent(new Event("expired"));
+                window.dispatchEvent(new Event("disconnected"));
               } catch (e) {
                 warn(e);
               } finally {
@@ -142,7 +162,7 @@ function Dialogs() {
               }
             }}
           >
-            End session and clear results
+            End session and keep reports
           </Button>
           <Button
             onClick={() => {
@@ -151,32 +171,6 @@ function Dialogs() {
             }}
           >
             Review runs
-          </Button>
-        </Modal>
-      );
-    case "retry":
-      return (
-        <Modal title="Retry failed tasks?">
-          <p>
-            Resubmitting timed-out requests can incur duplicate charges. The
-            existing spending and request limits still apply.
-          </p>
-          <Button
-            kind="primary"
-            busy={busy}
-            onClick={async () => {
-              wait(true);
-              try {
-                await retry(data.run);
-                close();
-              } catch (e) {
-                warn(e);
-              } finally {
-                wait(false);
-              }
-            }}
-          >
-            Confirm retry
           </Button>
         </Modal>
       );
@@ -203,12 +197,7 @@ function Dialogs() {
             Generated code execution is disabled. Export before refreshing or
             leaving.
           </Info>
-          <a
-            href="/docs/"
-            target="_blank"
-            rel="noreferrer"
-            className="btn"
-          >
+          <a href="/docs/" target="_blank" rel="noreferrer" className="btn">
             Setup and documentation
           </a>
         </Modal>
@@ -223,21 +212,55 @@ function App() {
   const [loc, go] = useLocation(),
     [seconds, setSeconds] = useState(null);
   const live = Object.values(runs).find(active);
+  const finished = Object.values(runs).find((run) => run.archive);
+  const locked = ended || !!finished;
+  // Navigate once at delivery. Later history navigation and review updates
+  // must not pull a reader away from the page they chose.
+  const delivered = React.useRef(null);
+  useEffect(() => {
+    if (!finished || delivered.current === finished.id) return;
+    delivered.current = finished.id;
+    patch({ providers: {}, modal: null, data: {}, notice: "" });
+    if (loc !== "/runs/" + finished.id) go("/runs/" + finished.id);
+    window.scrollTo(0, 0);
+  }, [finished?.id]);
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [loc]);
   useEffect(() => {
     let disposed = false,
       timer;
-    const end = () => {
+    const end = (event) => {
+      const manual = event.type === "cleared";
+      if (disposed && !manual) return;
       disposed = true;
       clearInterval(timer);
-      Object.values(useApp.getState().runs).forEach((r) => r.control?.abort());
+      const reports = {};
+      const state = useApp.getState();
+      for (const run of Object.values(state.runs)) {
+        run.control?.abort();
+        if (!manual && (run.archive || (run.sample && !active(run)))) {
+          const { control, ticket, events, ...report } = run;
+          reports[run.id] = { ...report, reportError: "" };
+        }
+      }
       clear();
-      reset();
-      patch({ providers: {}, runs: {}, modal: null, ended: true, data: {} });
+      if (state.meta) reset();
+      const reading =
+        ["inspect", "export"].includes(state.modal) &&
+        reports[state.data?.run?.id];
+      patch({
+        providers: {},
+        runs: reports,
+        ended: true,
+        alert: "",
+        notice: "",
+        ...(!reading && { modal: null, data: {} }),
+      });
     };
     window.addEventListener("expired", end);
+    window.addEventListener("cleared", end);
+    window.addEventListener("disconnected", end);
     (async () => {
       await startSession();
       const meta = preview
@@ -264,11 +287,13 @@ function App() {
     return () => {
       clearInterval(timer);
       window.removeEventListener("expired", end);
+      window.removeEventListener("cleared", end);
+      window.removeEventListener("disconnected", end);
     };
   }, []);
   // Keep the initial HTML orb running until we have content or an error.
   if (!meta && !ended && !notice) return null;
-  if (!meta || ended)
+  if (!meta || (ended && !Object.keys(runs).length))
     return (
       <div className="empty min-h-screen">
         <img src="/mark.svg" width="48" alt="ModelBench" />
@@ -289,7 +314,7 @@ function App() {
     <>
       <nav>
         <div className="shell nav">
-          <button className="brand" onClick={() => go("/")}>
+          <button className="brand" onClick={() => go(locked ? "/runs" : "/")}>
             <img src="/mark.svg" alt="" />
             ModelBench
           </button>
@@ -298,39 +323,57 @@ function App() {
               ["/", "Workspace", LayoutGrid],
               ["/runs", "Run history", History],
               ["/bank", "Question bank", BookOpen],
-            ].map(([path, label, Icon]) => (
-              <button
-                key={path}
-                aria-current={
-                  (path === "/" ? loc === "/" : loc.startsWith(path))
-                    ? "page"
-                    : undefined
-                }
-                onClick={() => go(path)}
-              >
-                <Icon />
-                {label}
+            ]
+              .filter(([path]) => !locked || path !== "/")
+              .map(([path, label, Icon]) => (
+                <button
+                  key={path}
+                  aria-current={
+                    (path === "/" ? loc === "/" : loc.startsWith(path))
+                      ? "page"
+                      : undefined
+                  }
+                  onClick={() => go(path)}
+                >
+                  <Icon />
+                  {label}
+                </button>
+              ))}
+          </div>
+          {ended ? (
+            <Button icon={Power} onClick={() => open("clear")}>
+              Clear reports
+            </Button>
+          ) : (
+            <div className="actions">
+              <Button
+                kind="icon help"
+                aria-label="Help"
+                icon={CircleHelp}
+                onClick={() => open("help")}
+              />
+              <span className="divider" />
+              <button className="session" onClick={() => open("session")}>
+                <span className="dot" />
+                {preview
+                  ? "Preview session"
+                  : finished
+                    ? "Report access"
+                    : "Session active"}
+                <ChevronDown />
               </button>
-            ))}
-          </div>
-          <div className="actions">
-            <Button
-              kind="icon help"
-              aria-label="Help"
-              icon={CircleHelp}
-              onClick={() => open("help")}
-            />
-            <span className="divider" />
-            <button className="session" onClick={() => open("session")}>
-              <span className="dot" />
-              {preview ? "Preview session" : "Session active"}
-              <ChevronDown />
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       </nav>
       <main className="shell">
-        {notice && (
+        {ended && (
+          <div className="info mt-4" role="status">
+            Session closed. Reports are read-only in this tab. Export before
+            refreshing or closing it.
+          </div>
+        )}
+        {!ended && notice && (
           <div className="row warning" role="alert">
             {notice}
             <Button
@@ -341,9 +384,11 @@ function App() {
             />
           </div>
         )}
-        {seconds != null && seconds < 120 && (
+        {!ended && seconds != null && seconds < 120 && (
           <div className="warning row">
-            Session expiring in under two minutes. Export your results.
+            {finished
+              ? "Online review access expires soon. Your report stays open."
+              : "Session expiring in under two minutes."}
             <Button
               onClick={() =>
                 request("questions/categories")
@@ -366,16 +411,12 @@ function App() {
         )}
         <React.Suspense fallback={<Skeleton />}>
           <Switch>
-            <Route path="/bank">
-              <Bank />
-            </Route>
+            <Route path="/bank">{ended ? <HistoryPage /> : <Bank />}</Route>
             <Route path="/runs/:run">{(p) => <RunPage run={p.run} />}</Route>
             <Route path="/runs">
               <HistoryPage />
             </Route>
-            <Route>
-              <Setup />
-            </Route>
+            <Route>{locked ? <HistoryPage /> : <Setup />}</Route>
           </Switch>
         </React.Suspense>
       </main>

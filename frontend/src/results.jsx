@@ -21,6 +21,7 @@ import {
   FlaskConical,
   Search,
   LoaderCircle,
+  House,
   Square,
   BarChart3,
 } from "lucide-react";
@@ -48,7 +49,8 @@ import {
   localMetrics,
   preview,
 } from "./service.mjs";
-import { active, retry, stop } from "./runs.mjs";
+import { active, loadReport, stop } from "./runs.mjs";
+import { exportArchive } from "./archive.mjs";
 import Insights from "./Insights.jsx";
 import { Wave } from "./Wave.jsx";
 const seconds = (x) => (x == null ? "—" : x.toFixed(2) + " s");
@@ -79,6 +81,33 @@ function Track({ label, value }) {
     </div>
   );
 }
+function ReportActions({ children }) {
+  return (
+    <div className="inline flex-wrap">
+      <a
+        className="btn"
+        href="/"
+        target="_blank"
+        rel="noreferrer"
+        title="Open the home page in a new tab"
+      >
+        <House />
+        Home
+      </a>
+      {children}
+      <a
+        href="/workspace/"
+        target="_blank"
+        rel="noreferrer"
+        className="btn primary"
+        title="Start in a new tab"
+      >
+        <Plus />
+        New simulation
+      </a>
+    </div>
+  );
+}
 export function HistoryPage() {
   const { runs, meta, open } = useApp(),
     [, go] = useLocation();
@@ -87,9 +116,7 @@ export function HistoryPage() {
     <>
       <div className="pageTitle row">
         <h1>Run history</h1>
-        <Button icon={Plus} kind="primary" onClick={() => go("/")}>
-          New benchmark
-        </Button>
+        <ReportActions />
       </div>
       <section className="panel">
         {!list.length ? (
@@ -373,12 +400,20 @@ export function RunPage({ run }) {
   return <Results run={r} key={run} />;
 }
 function Results({ run }) {
-  const { open, meta, warn, updateRun } = useApp(),
-    [, go] = useLocation();
-  const [loading, wait] = useState(true),
-    [all, set] = useState({}),
-    [error, err] = useState(""),
-    [rev, refresh] = useState(0);
+  const { open, meta, ended } = useApp();
+  const all = useMemo(() => {
+    if (run.sample) return { ...run, metrics: localMetrics(run.rows) };
+    if (!run.archive) return null;
+    const { metrics, analysis, rows, manifest } = run.archive;
+    return {
+      metrics,
+      analysis,
+      rows,
+      models: manifest.models,
+      config: manifest.config,
+      questions: Object.fromEntries(manifest.questions.map((q) => [q.id, q])),
+    };
+  }, [run]);
   const [group, groupBy] = useState("category"),
     [metric, measure] = useState("accuracy"),
     [filter, select] = useState(""),
@@ -391,68 +426,15 @@ function Results({ run }) {
     [pageIndex, more] = useState(0),
     [sort, order] = useState("accuracy"),
     [asc, reverse] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    const get = (path) => request(path, null, { signal: controller.signal });
-    let live = true;
-    (async () => {
-      if (run.sample) {
-        set({ ...run, metrics: localMetrics(run.rows) });
-        wait(false);
-        return;
-      }
-      const base = "benchmarks/" + run.id;
-      const [stats, analysis, first] = await Promise.all([
-        get(base + "/metrics"),
-        get(base + "/analysis"),
-        get(base + "/results?limit=200"),
-      ]);
-      const pages = [first];
-      for (let offset = 200; offset < first.total; offset += 400) {
-        const offsets = [offset, offset + 200].filter((n) => n < first.total);
-        pages.push(
-          ...(await Promise.all(
-            offsets.map((n) => get(base + "/results?limit=200&offset=" + n)),
-          )),
-        );
-      }
-      if (live) {
-        set({
-          rows: pages.flatMap((p) => p.rows),
-          questions: Object.assign({}, ...pages.map((p) => p.questions)),
-          metrics: stats,
-          analysis,
-          models: first.models,
-          config: first.config,
-        });
-        wait(false);
-      }
-    })().catch((e) => {
-      if (!live) return;
-      err(e.message);
-      wait(false);
-    });
-    return () => {
-      live = false;
-      controller.abort();
-    };
-  }, [rev, run]);
   useEffect(() => more(0), [q, cat, filter, model, difficulty, slow, price]);
-  if (error)
+  if (run.reportError && !all)
     return (
-      <section className="panel mt-10">
-        <p>{error}</p>
-        <Button
-          onClick={() => {
-            err("");
-            refresh((x) => x + 1);
-          }}
-        >
-          Try again
-        </Button>
+      <section role="alert" className="panel mt-10">
+        <p>Could not refresh this report. {run.reportError}</p>
+        <Button onClick={() => loadReport(run.id)}>Try again</Button>
       </section>
     );
-  if (loading)
+  if (!all)
     return (
       <div className="empty skeleton" role="status">
         <LoaderCircle className="spin" />
@@ -509,7 +491,7 @@ function Results({ run }) {
             {usd(run.budget.cost)} estimated
           </p>
         </div>
-        <div className="inline">
+        <ReportActions>
           <Button
             kind="secondary"
             icon={FileDown}
@@ -517,10 +499,7 @@ function Results({ run }) {
           >
             Export
           </Button>
-          <Button kind="primary" icon={Plus} onClick={() => go("/")}>
-            New run
-          </Button>
-        </div>
+        </ReportActions>
       </div>
       <div className="stack">
         {run.sample && (
@@ -529,12 +508,24 @@ function Results({ run }) {
             measure any provider’s performance.
           </Info>
         )}
-        {!run.sample &&
-          rows.some((r) => ["timed out", "failed"].includes(r.status)) && (
-            <Button icon={RefreshCw} onClick={() => open("retry", { run })}>
-              Retry failed requests
-            </Button>
-          )}
+        {run.reportError && !ended && (
+          <div className="warning" role="alert">
+            Showing the last available report. {run.reportError}
+            <Button onClick={() => loadReport(run.id)}>Refresh report</Button>
+          </div>
+        )}
+        {run.state === "cancelled" && (
+          <div className="info" role="status">
+            Stopped manually. Only graded responses count toward accuracy.
+            Unfinished tasks have no score.
+          </div>
+        )}
+        {!run.sample && !ended && (
+          <p className="dim small">
+            Provider keys disconnected. You can review and export this report
+            here. A new simulation opens in a fresh tab.
+          </p>
+        )}
         {keys.length > 0 && (
           <>
             <section className="panel flow">
@@ -780,7 +771,6 @@ function Results({ run }) {
                     r,
                     run,
                     all,
-                    refresh: () => refresh((x) => x + 1),
                   })
                 }
               >
@@ -823,8 +813,8 @@ function TrophyIcon() {
   return <ChartNoAxesColumn />;
 }
 export function Inspector() {
-  const { data, close, warn, updateRun } = useApp(),
-    { r, all, run, refresh } = data;
+  const { data, close, warn, updateRun, ended } = useApp(),
+    { r, all, run } = data;
   let q = all.questions[r.question];
   const peers = all.rows.filter(
     (x) => x.question === r.question && x.trial === r.trial,
@@ -862,7 +852,7 @@ export function Inspector() {
           score: +grade,
           reason: notes,
         });
-      refresh();
+      if (!run.sample) await loadReport(run.id);
       close();
     } catch (e) {
       warn(e);
@@ -933,7 +923,7 @@ export function Inspector() {
         <pre>{str({ ...q, image: undefined })}</pre>
         <pre>{str({ config: all.config, models: all.models })}</pre>
       </details>
-      {r.status === "completed" && (
+      {!ended && r.status === "completed" && (
         <form onSubmit={submit} className="flow">
           <h3>Review {short(r.model)}</h3>
           <Field
@@ -964,7 +954,7 @@ export function Inspector() {
   );
 }
 export function Export() {
-  const { data, warn, close } = useApp(),
+  const { data, warn, close, ended } = useApp(),
     { run } = data,
     [busy, wait] = useState(""),
     [scope, setScope] = useState("");
@@ -992,6 +982,7 @@ export function Export() {
             wait(f);
             try {
               if (run.sample) localReport(run, f, scope);
+              else if (ended) exportArchive(run.archive, f, scope);
               else {
                 let res = await request(
                   "benchmarks/" +
@@ -1009,13 +1000,24 @@ export function Export() {
               }
               close();
             } catch (e) {
-              warn(e);
+              // The first sign of expiration may be an export request itself.
+              if (
+                !ended &&
+                useApp.getState().ended &&
+                run.archive &&
+                f !== "pdf"
+              ) {
+                exportArchive(run.archive, f, scope);
+                close();
+              } else warn(e);
             } finally {
               wait("");
             }
           }}
         >
-          {f === "pdf" && run.sample ? "Print to PDF" : f.toUpperCase()}
+          {f === "pdf" && (run.sample || ended)
+            ? "Print to PDF"
+            : f.toUpperCase()}
         </Button>
       ))}
     </Modal>

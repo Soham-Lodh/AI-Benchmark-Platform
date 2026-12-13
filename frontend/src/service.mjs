@@ -130,17 +130,24 @@ export async function subscribe(run, update, signal) {
   let seq = 0;
   while (!signal.aborted) {
     try {
-      let res = await request("benchmarks/" + run + "/events", null, {
-        raw: true,
-        signal,
-        headers: { "Last-Event-ID": String(seq) },
-      });
+      let res = await request(
+        "benchmarks/" + run + "/events?include_report=true",
+        null,
+        {
+          raw: true,
+          signal,
+          headers: { "Last-Event-ID": String(seq) },
+        },
+      );
       let reader = res.body.pipeThrough(new TextDecoderStream()).getReader(),
         buf = "";
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        const start = Math.max(0, buf.length - 1);
         buf += value;
+        // Only scan new bytes when a large terminal frame spans many chunks.
+        if (!buf.includes("\n\n", start)) continue;
         let frames = buf.split("\n\n");
         buf = frames.pop();
         for (const frame of frames) {

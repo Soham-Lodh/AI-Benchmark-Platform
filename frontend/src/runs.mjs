@@ -13,14 +13,41 @@ const repo = "https://github.com/Soham-Lodh/AI-Benchmark-Platform";
 export { repo };
 export const active = (r) => ["running", "cancelling"].includes(r?.state);
 const phases = { model: "Awaiting response", judge: "Checking rubric" };
+// Older API deployments may still send a summary-only terminal event.
+// Keep report loading independent of the current route and ignore stale responses.
+export async function loadReport(id) {
+  const run = store().runs[id];
+  if (!run || active(run) || store().ended) return;
+  const ticket = Symbol();
+  store().updateRun({ id, ticket, reportError: "" });
+  const commit = (patch) => {
+    if (store().runs[id]?.ticket === ticket && !store().ended)
+      store().updateRun({ id, ...patch });
+  };
+  try {
+    const archive = await request("benchmarks/" + id + "/report?format=json");
+    commit({ archive });
+  } catch (e) {
+    commit({ reportError: e.message });
+  }
+}
+
 export async function watch(run) {
   const control = new AbortController();
-  store().updateRun({ ...run, control });
+  if (store().ended) return;
+  store().runs[run.id]?.control?.abort();
+  store().updateRun({
+    ...run,
+    control,
+    ticket: null,
+    archive: null,
+    reportError: "",
+  });
   await subscribe(
     run.id,
-    ({ snapshot, events }) => {
+    ({ snapshot, events, archive }) => {
       let current = store().runs[run.id];
-      if (!current) return;
+      if (current?.control !== control || control.signal.aborted) return;
       let history = [
         ...(current.events || []),
         ...events.filter((x) => x.title),
@@ -28,6 +55,7 @@ export async function watch(run) {
       let event = history.at(-1);
       store().updateRun({
         ...snapshot,
+        archive,
         events: history,
         stage:
           event?.event === "provider.waiting"
@@ -38,6 +66,7 @@ export async function watch(run) {
                 ? "Grading response"
                 : "Updating analytics",
       });
+      if (!active(snapshot) && !archive) loadReport(run.id);
     },
     control.signal,
   );
@@ -50,13 +79,18 @@ export async function runLive(cfg, key) {
   watch(run);
   return created.id;
 }
-export async function retry(run) {
-  const next = await request("benchmarks/" + run.id + "/retry", {});
-  watch(next);
-}
 export async function stop(run) {
   if (!run.sample) {
-    store().updateRun(await request("benchmarks/" + run.id + "/cancel", {}));
+    const snapshot = await request("benchmarks/" + run.id + "/cancel", {});
+    const current = store().runs[run.id];
+    if (!current || store().ended || current.archive) return;
+    // An explicit stop may be followed immediately by server-session deletion.
+    // Await a complete snapshot before allowing that deletion.
+    const archive = await request("benchmarks/" + run.id + "/report?format=json");
+    if (!store().ended && !store().runs[run.id]?.archive) {
+      current.control.abort();
+      store().updateRun({...snapshot,archive});
+    }
     return;
   }
   run.control.abort();

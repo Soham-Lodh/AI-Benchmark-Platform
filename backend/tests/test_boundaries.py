@@ -62,7 +62,7 @@ def test_ownership_and_sensitive_input(client):
                 json=dict(id=secret, budget=1, confirmed=True),
                 headers=h,
             ).status_code
-            == 422
+            == 409
         )
         assert secret not in client.get(url + "/report", headers=h).text
     assert (
@@ -71,7 +71,7 @@ def test_ownership_and_sensitive_input(client):
             json=dict(id=MODEL["id"], budget=1, confirmed=1),
             headers=h,
         ).status_code
-        == 422
+        == 409
     )
     denied = client.post("/api/sessions", headers={"Origin": "https://wrong.example"})
     assert (
@@ -82,7 +82,7 @@ def test_ownership_and_sensitive_input(client):
 
 def test_rate_and_session_dispatch_limits(client, monkeypatch):
     monkeypatch.setenv("MB_TOTAL_REQUESTS", "2")
-    h = headers(client)
+    h = headers(client, batch=True)
     connect(client, h)
     for i in range(2):
         data = wait(client, h, launch(client, h, nonce=f"test-cap-{i}"))

@@ -350,16 +350,21 @@ class Job:
             self.runner.cancel()
             await asyncio.gather(self.runner, return_exceptions=True)
         for r in self.rows.values():
-            self.finish(r, "cancelled")
-        self.end("cancelled")
+            self.finish(r, "cancelled" if r["attempts"] else "not run")
+        await self.end("cancelled")
 
-    def end(self, status):
+    async def end(self, status):
         totals.record(
             "jobs",
             self.elapsed
             + (time.monotonic() - self.start_time if self.start_time else 0),
             status != "completed" or any(m["failed"] for m in self.summary.values()),
         )
+        if not self.session.batch:
+            # Workers have stopped; cancellation and natural completion converge
+            # here. Keep the report grant independent of the provider clients.
+            self.state = "cancelling" if status == "cancelled" else "finalizing"
+            await self.session.seal()
         self.state = status
         if self.start_time:
             self.elapsed += time.monotonic() - self.start_time
@@ -406,7 +411,7 @@ class Job:
             for _ in range(min(4, queue.qsize())):
                 group.create_task(worker())
         if self.state == "running":
-            self.end("completed")
+            await self.end("completed")
 
     async def call(self, row, m, text, role="model", image=None, tool=None):
         s = self.session

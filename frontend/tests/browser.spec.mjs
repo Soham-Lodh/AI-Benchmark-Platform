@@ -32,9 +32,13 @@ test("Mocked provider to SSE progress, review and report", async ({ page }) => {
   let pending = page.waitForEvent("download");
   await button("JSON").click();
   expect((await pending).suggestedFilename()).toMatch(/json$/);
-  await button("Session active").click();
+  await button("Report access").click();
   await button("End session").click();
-  await button("End session and clear results").click();
+  await button("End session and keep reports").click();
+  await expect(page.getByText(/Reports are read-only/)).toBeVisible();
+  await expect(page.getByText(/Reviewed · Partially correct/)).toBeVisible();
+  await button("Clear reports").click();
+  await button("Clear all reports").click();
   await expect(page.getByText("Session ended", { exact: true })).toBeVisible();
 });
 test("Samples, cancellation, navigation and filters", async ({ page }) => {
@@ -235,4 +239,90 @@ test("Workspace orb covers pending startup and clears on success or failure", as
     page.getByRole("button", { name: "Start a new session" }),
   ).toBeVisible();
   await expect(status).toBeHidden();
+});
+
+test("Terminal report survives server teardown before the results page loads", async ({
+  page,
+}) => {
+  // Capture the real heartbeat callback so this test needn't sleep for 15s.
+  await page.addInitScript(() => {
+    const interval = window.setInterval;
+    window.setInterval = (fn, delay, ...args) => {
+      if (delay === 15000) window.heartbeat = fn;
+      return interval(fn, delay, ...args);
+    };
+  });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  // Hold the terminal event until the fixture has destroyed the server session.
+  await page.route("**/events?include_report=true", async (route) => {
+    const res = await route.fetch();
+    const removed = await page.request.delete(
+      "http://127.0.0.1:8000/api/sessions/current",
+      {
+        headers: {
+          Authorization: await route.request().headerValue("authorization"),
+        },
+      },
+    );
+    expect(removed.ok()).toBeTruthy();
+    await route.fulfill({ response: res });
+  });
+  await page.goto("/workspace/");
+  await button("OpenAI").click();
+  await page.getByLabel("API key", { exact: true }).fill("offline-fixture");
+  await button("Connect provider").click();
+  await page
+    .getByRole("checkbox", { name: /^gpt-4.1-mini / })
+    .first()
+    .check();
+  await button("Done").click();
+  await button("Run benchmark").click();
+  await button("Confirm and run").click();
+  await expect(page.getByText("Benchmark results")).toBeVisible({
+    timeout: 15000,
+  });
+  await page.evaluate(() => window.heartbeat());
+  await expect(page.getByText(/Reports are read-only/)).toBeVisible();
+  await expect(page.getByText("Model comparison")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Home", exact: true }),
+  ).toHaveAttribute("href", "/");
+  await expect(page.getByRole("link", { name: "New simulation" })).toHaveAttribute(
+    "href",
+    "/workspace/",
+  );
+  const calls = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/")) calls.push(r.url());
+  });
+  await button("Run history").click();
+  await page.getByRole("button", { name: /gpt-4.1-mini.*tasks/ }).click();
+  await page
+    .getByRole("button", { name: /Trial 1/ })
+    .first()
+    .click();
+  await expect(
+    page.getByText("Final answer: 42", { exact: true }),
+  ).toBeVisible();
+  await expect(button("Save review")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  for (const type of ["JSON", "CSV", "HTML"]) {
+    await button("Export").click();
+    await expect(button("Print to PDF")).toBeVisible();
+    const pending = page.waitForEvent("download");
+    await button(type).click();
+    const file = await pending;
+    const chunks = [];
+    for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+    const data = Buffer.concat(chunks).toString();
+    expect(data).toContain("Final answer: 42");
+    expect(data).not.toContain("offline-fixture");
+    if (type === "JSON")
+      expect(JSON.parse(data).rows.length).toBeGreaterThan(0);
+  }
+  expect(calls).toEqual([]);
+  await button("Clear reports").click();
+  await button("Clear all reports").click();
+  await expect(page.getByText("Session ended", { exact: true })).toBeVisible();
+  await expect(page.getByText("Model comparison")).toHaveCount(0);
 });

@@ -9,7 +9,7 @@
   place-items: center;
   color: #f2f4f3;
   background: #0a0908;
-  font-family: "Inter Variable", system-ui, sans-serif;
+  font-family: var(--ui-font);
   text-align: center;
 }
 .workspace-orb {
@@ -66,7 +66,7 @@
 }
 .workspace-orb strong {
   font-size: min(1.23rem, 7vmin);
-  font-weight: 520;
+  font-weight: 500;
   letter-spacing: -0.03em;
   line-height: 1.22;
 }
