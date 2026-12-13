@@ -55,8 +55,8 @@ function Outcomes({ stats, total, inspect }) {
               ))}
           </svg>
           <div>
-            <strong>{pct(stats.accuracy)}</strong>
-            <small>Accuracy</small>
+            <strong>{pct(stats.success)}</strong>
+            <small>Correct</small>
           </div>
         </div>
         <div className="outcome-key">
@@ -82,15 +82,31 @@ function Outcomes({ stats, total, inspect }) {
                 }
               >
                 <i style={{ background: colors[label] }} />
-                {label}
+                <span>{label}</span>
                 <b>{n}</b>
               </button>
             ))}
         </div>
       </div>
-      <small>
-        {stats.graded} graded trials · Select an outcome to inspect tasks
-      </small>
+      <div className="outcome-notes">
+        <span>
+          {stats.counts.Correct} of {total} scheduled tasks correct
+        </span>
+        <small>
+          {stats.graded
+            ? "Graded accuracy " +
+              pct(stats.accuracy) +
+              " (" +
+              stats.counts.Correct +
+              " of " +
+              stats.graded +
+              " graded)"
+            : "Graded accuracy unavailable. No responses were graded."}
+        </small>
+        {stats.counts.Ungraded > 0 && (
+          <small>Select Ungraded to review responses without scores.</small>
+        )}
+      </div>
     </div>
   );
 }
@@ -170,7 +186,7 @@ export default memo(function Overview({ rows, run, inspect }) {
       stats.completed + " of " + total + " tasks",
     ],
     ["Questions", stats.questions, "answered"],
-    ["Graded", stats.graded, "trials"],
+    ["Graded", stats.graded, "of " + stats.completed + " answers"],
     ["Elapsed", fmtTime(run.elapsed), "run duration"],
     [
       "Tokens",

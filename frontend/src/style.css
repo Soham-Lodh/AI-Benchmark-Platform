@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @source "./*.jsx";
 :root {
+  --nav-height: 76px;
+  scroll-padding-top: calc(var(--nav-height) + 1rem);
   --ink: #0a0908;
   --wine: #49111c;
   --snow: #f2f4f3;
@@ -79,10 +81,12 @@ svg.lucide {
   margin-inline: auto;
 }
 nav {
-  height: 76px;
+  height: var(--nav-height);
   border-bottom: 1px solid var(--line);
-  position: relative;
-  z-index: 2;
+  background: var(--ink);
+  position: sticky;
+  top: 0;
+  z-index: 5;
 }
 .nav,
 .links,
@@ -206,7 +210,7 @@ main {
   height: 115%;
   position: absolute;
   pointer-events: none;
-  inset: -3% -3% auto auto;
+  inset: -3% 0 auto auto;
   mask-image: linear-gradient(
     90deg,
     transparent,
@@ -405,7 +409,8 @@ small {
   gap: 0.65rem;
 }
 .presets button {
-  height: 103px;
+  min-height: 103px;
+  padding: 0.75rem 0.3rem;
   line-height: 1.35;
   gap: 0.22rem;
 }
@@ -545,7 +550,7 @@ option {
 }
 aside {
   position: sticky;
-  top: 1.5rem;
+  top: calc(var(--nav-height) + 1rem);
 }
 .summary {
   background:
@@ -646,7 +651,7 @@ dd {
 }
 .btn.run,
 .summary .btn {
-  height: 49px;
+  min-height: 49px;
 }
 .btn.run svg,
 .btn.primary svg.lucide-play {
@@ -972,13 +977,13 @@ th {
   }
 }
 @media (max-width: 760px) {
-  nav {
-    height: 112px;
+  :root {
+    --nav-height: 102px;
   }
   .nav {
     display: grid;
     grid-template-columns: auto 1fr;
-    grid-template-rows: 62px 50px;
+    grid-template-rows: 56px 46px;
     gap: 0;
   }
   .actions {
@@ -1032,7 +1037,7 @@ th {
     font-size: 0.86rem;
   }
   .presets button {
-    height: 92px;
+    min-height: 92px;
   }
   .provider {
     height: 100px;
@@ -1128,7 +1133,7 @@ th {
   }
   .wave {
     width: 64%;
-    right: -4%;
+    right: 0;
     top: 14%;
     height: 76%;
     opacity: 0.68;
@@ -1171,7 +1176,7 @@ th {
     margin-top: 1.1rem;
   }
   .presets button {
-    height: 90px;
+    min-height: 90px;
   }
   .presets {
     gap: 0.4rem;
@@ -1239,9 +1244,6 @@ th {
   }
   .links button {
     font-size: 0.76rem;
-  }
-  .presets strong {
-    font-size: 0.72rem;
   }
   .panel {
     padding: 0.92rem;
@@ -1359,6 +1361,7 @@ aside > .info {
   display: grid;
   place-items: center;
   max-width: 11.25rem;
+  container-type: inline-size;
   width: 100%;
   margin: auto;
 }
@@ -1371,14 +1374,15 @@ aside > .info {
   height: auto;
 }
 .accuracy-donut strong {
-  font-size: clamp(1.55rem, 2.3vw, 2.2rem);
+  font-size: 1.3rem;
+  font-size: clamp(1rem, 19cqi, 2.15rem);
   line-height: 1.1;
   font-weight: 600;
   letter-spacing: -0.03em;
 }
 .outcome-key button {
   display: grid;
-  grid-template-columns: 0.75rem 1fr auto;
+  grid-template-columns: 0.75rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.6rem;
   text-align: left;
@@ -1438,7 +1442,7 @@ aside > .info {
 }
 .latency-values {
   margin-top: 1rem;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
 }
 .latency-values strong {
@@ -1484,9 +1488,8 @@ aside > .info {
   }
   .distribution .row {
     flex-wrap: wrap;
+    gap: 0.3rem;
   }
-}
-@media (max-width: 550px) {
   .report-actions {
     width: 100%;
     gap: 0.42rem;
@@ -1497,7 +1500,7 @@ aside > .info {
     gap: 0.35rem;
   }
   .measurements strong {
-    font-size: clamp(1rem, 4.55vw, 1.18rem);
+    font-size: clamp(1rem, 4.25vw, 1.18rem);
   }
   .measurements small:last-child {
     font-size: 0.76rem;
@@ -1514,5 +1517,100 @@ aside > .info {
 @media (max-width: 355px) {
   .measurements {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Keep long provider IDs and filter values within their own layout tracks. */
+.row > :is(div, h2, h3, strong, span),
+.choice label,
+.choice label span,
+.checks label,
+.inline,
+.tags,
+.chart-controls > label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.btn.tag,
+.chart-controls,
+dialog .body,
+.row .field,
+.select {
+  max-width: 100%;
+}
+dialog .body,
+dialog header h2,
+.panel header,
+.advanced,
+.btn.tag {
+  overflow-wrap: anywhere;
+}
+.btn.icon,
+.choice > button,
+.chartrow b {
+  flex: none;
+}
+select {
+  text-overflow: ellipsis;
+}
+.chart-controls,
+.panel.flow > .row:has(.chart-controls),
+.cost .row {
+  flex-wrap: wrap;
+}
+.chart-controls {
+  align-items: end;
+}
+.chart-controls .field {
+  flex: 1 1 10rem;
+}
+.outcome-notes {
+  display: grid;
+  gap: 0.12rem;
+  font-size: 0.92rem;
+}
+.outcome-key button {
+  overflow-wrap: anywhere;
+}
+.accuracy-donut small {
+  font-size: clamp(0.72rem, 9cqi, 0.9rem);
+}
+
+@media (max-width: 420px) {
+  .presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .presets strong {
+    font-size: 0.86rem;
+  }
+  .presets button:last-child {
+    grid-column: 1/-1;
+    min-height: 50px;
+    flex-direction: row;
+    gap: 0.65rem;
+  }
+  .presets button:last-child svg.lucide {
+    margin: 0;
+  }
+  .outcome-key button {
+    padding-inline: 0.2rem;
+  }
+}
+@media (max-width: 370px) {
+  .outcome-plot {
+    grid-template-columns: 1fr;
+    gap: 0.9rem;
+  }
+  .accuracy-donut {
+    max-width: 9rem;
+  }
+  .nav > .btn {
+    justify-self: end;
+    padding-inline: 0.55rem;
+  }
+}
+@media (max-height: 650px) {
+  aside {
+    position: static;
   }
 }

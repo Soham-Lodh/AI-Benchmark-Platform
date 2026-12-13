@@ -433,7 +433,8 @@ test("Provider failure has no accuracy or latency and remains inspectable", asyn
   await expect(page.getByText("Benchmark results")).toBeVisible({
     timeout: 15000,
   });
-  await expect(page.locator(".accuracy-donut strong")).toHaveText("—");
+  await expect(page.locator(".accuracy-donut strong")).toHaveText("0%");
+  await expect(page.getByText(/Graded accuracy unavailable/)).toBeVisible();
   await expect(page.getByText(/No measured completion times/)).toBeVisible();
   await page
     .locator(".outcome-key button")
@@ -447,4 +448,107 @@ test("Provider failure has no accuracy or latency and remains inspectable", asyn
     page.getByRole("dialog").locator("p.warning").first(),
   ).toBeVisible();
   await expect(button("Save review")).toHaveCount(0);
+});
+
+test("Report separates scheduled success from graded accuracy and keeps navigation above focused content", async ({
+  page,
+}) => {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  await page.route("**/events?include_report=true", async (route) => {
+    const res = await route.fetch();
+    // Reproduce a mixed report with two grades, nine unresolved answers and four execution failures.
+    const data = (await res.text())
+      .split("\n")
+      .filter((s) => s.startsWith("data: "))
+      .at(-1);
+    const frame = JSON.parse(data.slice(6));
+    const { rows, metrics } = frame.archive;
+    expect(rows).toHaveLength(15);
+    rows.forEach((r, i) => {
+      r.status = i < 11 ? "completed" : "failed";
+      r.grade = {
+        ...r.grade,
+        score: i < 2 ? 1 : null,
+        verdict: i < 2 ? "Correct" : "Not evaluated",
+      };
+    });
+    Object.assign(metrics[rows[0].model], {
+      n: 15,
+      completed: 11,
+      correct: 2,
+      graded: 2,
+      accuracy: 1,
+      success: 2 / 15,
+      coverage: 2 / 11,
+      completion: 11 / 15,
+    });
+    await route.fulfill({
+      response: res,
+      body: "data: " + JSON.stringify(frame) + "\n\n",
+    });
+  });
+  await page.goto("/workspace/");
+  await button("OpenAI").click();
+  await page.getByLabel("API key", { exact: true }).fill("offline-fixture");
+  await button("Connect provider").click();
+  await page
+    .getByRole("checkbox", { name: /^gpt-4.1-mini / })
+    .first()
+    .check();
+  await button("Done").click();
+  await button("Run benchmark").click();
+  await button("Confirm and run").click();
+  await expect(page.locator(".accuracy-donut strong")).toHaveText("13.3%", {
+    timeout: 15000,
+  });
+  await expect(page.getByText("2 of 15 scheduled tasks correct")).toBeVisible();
+  await expect(
+    page.getByText("Graded accuracy 100% (2 of 2 graded)"),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator(".outcome-key button")
+      .filter({ hasText: "Failed" })
+      .locator("b"),
+  ).toHaveText("4");
+  if (process.env.MB_CAPTURE)
+    await page.screenshot({
+      path:
+        process.env.MB_CAPTURE + "/mixed-" + page.viewportSize().width + ".png",
+    });
+  await page
+    .locator(".outcome-key button")
+    .filter({ hasText: "Ungraded" })
+    .click();
+  const heading = page.getByRole("heading", { name: "Task inspector" });
+  await expect(heading).toBeFocused();
+  await expect(page.getByText("9 matching tasks")).toBeVisible();
+  const nav = await page.getByRole("navigation").boundingBox();
+  expect(nav.y).toBe(0);
+  expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(nav.height);
+});
+
+test("Small layouts keep header controls and presets inside their boxes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  expect((await page.locator("header").boundingBox()).y).toBe(0);
+  await page.getByRole("link", { name: /Open workspace/ }).click();
+  await page.getByRole("button", { name: /Comprehensive/ }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 375, 420, 550, 768, 960, 1101, 1440]) {
+    await page.setViewportSize({ width, height: 740 });
+    const overflow = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          "html,nav,.nav,.links,.presets button,.provider,.summary,.panel",
+        ),
+      ]
+        .filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.className || el.tagName),
+    );
+    expect(overflow, "Width " + width).toEqual([]);
+  }
 });

@@ -64,6 +64,8 @@ export function distribution(rows, scheduled) {
   return {
     counts,
     graded,
+    // The ring includes every scheduled task. Keep that denominator in its centre.
+    success: scheduled ? counts.Correct / scheduled : null,
     accuracy: graded ? counts.Correct / graded : null,
     completed: graded + counts.Ungraded,
     questions: questions.size,

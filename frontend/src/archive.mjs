@@ -116,7 +116,9 @@ export function htmlReport({ rows, manifest, metrics, ...other }) {
         ([name, m]) =>
           "<h2>" +
           escape(name) +
-          "</h2><p>Accuracy " +
+          "</h2><p>Overall success " +
+          escape(pct(m.success)) +
+          " · Graded accuracy " +
           escape(pct(m.accuracy)) +
           " · Graded " +
           escape(m.graded) +

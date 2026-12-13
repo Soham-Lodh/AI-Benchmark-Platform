@@ -282,7 +282,7 @@ export default function Insights({ analysis, metrics, names }) {
                 <h3>{k}</h3>
                 <div>
                   <div className="row">
-                    <span>Accuracy · {m.graded} graded</span>
+                    <span>Graded accuracy · {m.graded} of {m.n} tasks</span>
                     <strong>{pct(m.accuracy)}</strong>
                   </div>
                   <div className="track range">

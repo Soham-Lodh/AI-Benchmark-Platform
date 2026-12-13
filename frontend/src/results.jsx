@@ -65,9 +65,9 @@ const options = (xs, all) => ({
 });
 const bar = scaleLinear().domain([0, 1]).range([0, 100]).clamp(true);
 const mnames = {
-  accuracy: "Accuracy",
+  success: "Overall success",
+  accuracy: "Graded accuracy",
   score: "Partial credit",
-  success: "End-to-end success",
   completion: "Completion",
   coverage: "Grading coverage",
 };
@@ -332,7 +332,7 @@ function Running({ r }) {
               items={{
                 Completed: sum("completed"),
                 Remaining: r.estimate.tasks - done,
-                "Live accuracy": pct(
+                "Graded accuracy": pct(
                   sum("graded") ? sum("correct") / sum("graded") : null,
                 ),
                 "Latest category":
@@ -419,7 +419,7 @@ function Results({ run }) {
   const inspector = React.useRef(null);
   const [taskSort, sortTasks] = useState("");
   const [group, groupBy] = useState("category"),
-    [metric, measure] = useState("accuracy"),
+    [metric, measure] = useState("success"),
     [filter, select] = useState(""),
     [model, choose] = useState(""),
     [cat, category] = useState(""),
@@ -428,7 +428,7 @@ function Results({ run }) {
     [slow, latency] = useState(""),
     [price, cost] = useState(""),
     [pageIndex, more] = useState(0),
-    [sort, order] = useState("accuracy"),
+    [sort, order] = useState("success"),
     [asc, reverse] = useState(false);
   const inspect = React.useCallback((label) => {
     search("");
@@ -551,7 +551,7 @@ function Results({ run }) {
         )}
         {run.state === "cancelled" && (
           <div className="info" role="status">
-            Stopped manually. Only graded responses count toward accuracy.
+            Stopped manually. Overall success includes all scheduled tasks.
             Unfinished tasks have no score.
           </div>
         )}
@@ -573,7 +573,7 @@ function Results({ run }) {
                   <thead>
                     <tr>
                       <th>Model</th>
-                      <th>Graded</th>
+                      <th>Graded / total</th>
                       {Object.entries(columns).map(([k, v]) => (
                         <th key={k}>
                           <button
@@ -596,7 +596,7 @@ function Results({ run }) {
                         <tr key={k}>
                           <td>{short(k)}</td>
                           <td>
-                            {m.graded}/{m.n}
+                            {m.graded} / {m.n}
                           </td>
                           {Object.keys(columns).map((c) => (
                             <td key={c}>
@@ -616,9 +616,10 @@ function Results({ run }) {
                 </table>
               </div>
               <p className="dim small">
-                Accuracy counts fully correct answers among graded tasks.
-                Coverage is graded / completed. A dash indicates unavailable
-                data.
+                Overall success counts correct answers across all scheduled
+                tasks. Graded accuracy includes only scored answers. Coverage
+                shows how many completed responses were graded. Failed requests
+                have no score.
               </p>
               {keys.map((key) => {
                 let m = metrics[key];
@@ -697,7 +698,7 @@ function Results({ run }) {
                   <BarChart3 />
                   Performance
                 </h2>
-                <div className="inline">
+                <div className="inline chart-controls">
                   <Select
                     label="Group by"
                     options={{ category: "Category", difficulty: "Difficulty" }}
@@ -737,7 +738,7 @@ function Results({ run }) {
           </>
         )}
         <section className="panel flow">
-          <h2 ref={inspector} tabIndex={-1} style={{ scrollMarginTop: "2rem" }}>
+          <h2 ref={inspector} tabIndex={-1}>
             <BookOpen />
             Task inspector
           </h2>

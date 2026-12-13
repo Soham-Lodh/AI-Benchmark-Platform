@@ -29,7 +29,7 @@ export const defaultCfg = {
   judge: null,
   models: [],
 };
-export const pct = (x) => (x == null ? "—" : Math.round(100 * x) + "%");
+export const pct = (x) => (x == null ? "—" : Math.round(1000 * x) / 10 + "%");
 export const usd = (x) =>
   x == null
     ? "Unknown"

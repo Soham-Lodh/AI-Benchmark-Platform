@@ -141,3 +141,35 @@ test("Scoped offline exports omit peers and escape provider text", () => {
   assert.ok(!htmlReport(selected).includes("<script>"));
   assert.ok(csvReport(selected).includes("'=2+3"));
 });
+
+test("Overall success and graded accuracy use different denominators", () => {
+  const task = (status, score = null) => ({
+    status,
+    question: "q",
+    grade: { score },
+    reviews: [],
+    latency: null,
+    tokens: null,
+    attempts: [],
+  });
+  const rows = [
+    ...Array(2).fill(task("completed", 1)),
+    ...Array(9).fill(task("completed")),
+    ...Array(4).fill(task("failed")),
+  ];
+  const stats = distribution(rows, 15);
+  assert.equal(pct(stats.success), "13.3%");
+  assert.equal(pct(stats.accuracy), "100%");
+  assert.equal(stats.graded, 2);
+  assert.equal(stats.completed, 11);
+  assert.equal(stats.counts.Incorrect, 0);
+  assert.equal(stats.counts.Failed, 4);
+  const reviewed = distribution(
+    [...rows.slice(0, 11), ...Array(4).fill(task("completed", 0))],
+    15,
+  );
+  assert.equal(pct(reviewed.success), "13.3%");
+  assert.equal(pct(reviewed.accuracy), "33.3%");
+  assert.equal(pct(distribution([], 0).success), "—");
+  assert.equal(pct(1799 / 1800), "99.9%");
+});

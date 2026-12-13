@@ -26,7 +26,7 @@ const pages = {
     ],
     [
       "Read the denominator first",
-      "Accuracy counts fully correct answers among graded trials. Coverage divides graded by completed trials. End-to-end success divides fully correct by scheduled trials. A model that answers one of ten questions correctly and skips nine can show 100% accuracy and only 10% end-to-end success.",
+      "Overall success divides fully correct answers by all scheduled tasks. Graded accuracy divides correct answers by graded tasks. For example, two correct answers, nine ungraded responses and four failed requests give 13.3% overall success and 100% graded accuracy (2 of 2). Grading coverage is 2 of 11 completed responses.",
     ],
     [
       "What counts as correct?",
