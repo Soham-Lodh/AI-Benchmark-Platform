@@ -2,9 +2,9 @@
 
 import json
 from pathlib import Path
-from backend.catalog import INDEX, materialize, public_metadata
-from backend.grading import assess
-from backend.bank.agents import World
+from app.catalog import INDEX, materialize, public_metadata
+from app.grading import assess
+from app.bank.agents import World
 from scripts.validate_bank import reference
 
 
@@ -44,8 +44,9 @@ def sample(q):
 
 if __name__ == "__main__":
     data = public_metadata()
+    Path("sample-output").mkdir(exist_ok=True)
     data["items"] = [dict(**r, title=materialize(r, 0)["title"]) for r in INDEX]
-    Path("public/catalog.json").write_text(json.dumps(data, ensure_ascii=False))
-    Path("public/samples.json").write_text(
+    Path("sample-output/catalog.json").write_text(json.dumps(data, ensure_ascii=False))
+    Path("sample-output/samples.json").write_text(
         json.dumps([sample(materialize(r, 0)) for r in INDEX], ensure_ascii=False)
     )

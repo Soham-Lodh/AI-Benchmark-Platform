@@ -1,9 +1,9 @@
 """Explicitly opt in to one real billable text probe, separately from pytest."""
 
 import argparse, getpass, asyncio
-from backend.providers import PROVIDERS, Failure
-from backend.models import Model, Config
-from backend.billing import Ledger, pricing, charge
+from app.providers import PROVIDERS, Failure
+from app.models import Model, Config
+from app.billing import Ledger, pricing, charge
 
 
 async def run():

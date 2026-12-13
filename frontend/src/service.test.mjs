@@ -43,3 +43,17 @@ test("Sample records never include real identities, keys, fixture seeds or provi
     assert.equal(q.examples[0].grade.score, 1);
   }
 });
+import {apiOrigin,selectedSample} from './service.mjs'
+test('Independent API origins require HTTPS outside the local computer',()=>{
+  assert.equal(apiOrigin('https://api.example.org/'),'https://api.example.org')
+  assert.equal(apiOrigin('http://localhost:8000'),'http://localhost:8000')
+  for (const invalid of ['http://api.example.org','https://api.example.org/bad','https://token@api.example.org','https://api.example.org/?token=1']) assert.throws(()=>apiOrigin(invalid))
+})
+test('Individual reports isolate the selected candidate',()=>{
+  const run={models:{A:{},B:{}},rows:[{model:'A'},{model:'B'}],config:{models:['A','B']},events:[{model:'B'}]}
+  const scoped=selectedSample(run,'A')
+  assert.equal(scoped.rows.length,1)
+  assert.deepEqual(Object.keys(scoped.models),['A'])
+  assert.equal(scoped.events.length,0)
+  assert.equal(run.rows.length,2)
+})

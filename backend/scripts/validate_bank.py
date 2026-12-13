@@ -1,7 +1,7 @@
 import collections, json, time
 from pathlib import Path
-from backend.catalog import *
-from backend.grading import assess
+from app.catalog import *
+from app.grading import assess
 
 
 def reference(q):

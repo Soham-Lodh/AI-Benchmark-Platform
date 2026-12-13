@@ -1,10 +1,10 @@
 import json, pytest, sqlite3
-from backend.grading import assess, parse_judge
-from backend.bank import database, agents
-from backend.catalog import materialize, INDEX, select, fingerprint
-from backend.models import Config
-from backend.billing import charge, pricing
-from backend.providers import usage
+from app.grading import assess, parse_judge
+from app.bank import database, agents
+from app.catalog import materialize, INDEX, select, fingerprint
+from app.models import Config
+from app.billing import charge, pricing
+from app.providers import usage
 
 
 def grade(a, b=15.5, m="numeric", **kw):

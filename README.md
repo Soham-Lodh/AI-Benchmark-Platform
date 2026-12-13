@@ -1,0 +1,53 @@
+# ModelBench
+
+Compare AI model responses using identical questions, inspectable grades and explicit spending limits. The two projects deploy independently. Each has its own build context, dependencies, environment example, tests and Dockerfile.
+
+| Project | Runtime | Local address | Setup |
+| --- | --- | --- | --- |
+| [frontend](frontend/) | React 19, Tailwind CSS, Vite | http://localhost:5173 | [Web setup](frontend/README.md) |
+| [backend](backend/) | FastAPI, Python 3.12, asyncio | http://127.0.0.1:8000 | [API setup](backend/README.md) |
+
+## Local quick start
+
+Use Git, Python 3.12 and Node.js 22.13+ with npm. In PowerShell, clone once.
+
+~~~powershell
+git clone https://github.com/Soham-Lodh/AI-Benchmark-Platform.git
+cd AI-Benchmark-Platform
+~~~
+
+Open two terminals at the repository root. In the first, start the API.
+
+~~~powershell
+cd backend
+Copy-Item .env.example .env
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+~~~
+
+In the second, start the web client.
+
+~~~powershell
+cd frontend
+Copy-Item .env.example .env
+npm ci
+npm run dev
+~~~
+
+Open [localhost:5173](http://localhost:5173). After setup, only repeat the last command in each folder. See the project-specific instructions for macOS, Linux, tests and deployment.
+
+## First run
+
+1. Try **Try a sample run** with no key, or connect a provider for real evaluation. Sample responses are precomputed grading examples.
+2. Enter a provider key in the masked field. Select discovered models or enter an exact ID. Listing an ID does not guarantee that inference will succeed.
+3. Choose a preset or customize categories and difficulty. Check the request count, limits and cost warnings. Confirming a live run can incur charges.
+4. Monitor progress or cancel. Inspect individual responses and grading evidence, compare answers and review disputed scores. Export individual models or the entire run before ending your session.
+
+Keys go into the running API process only. Never put provider keys into either environment file. Reloads and server restarts lose access to ephemeral data. No account, database or Redis is required.
+
+## Evaluation
+
+The bank contains 300 base tasks and 3,000 seeded alternatives across 15 categories. Reference checks are computational. Human difficulty calibration and real-provider smoke tests are outstanding. Generated program execution is disabled. Coding questions cover tracing and debugging. Agent actions affect only simulated state.
+
+See the [verification record](backend/docs/CHECKLIST.md), [bank validation](backend/docs/bank-validation.json) and [mock load test](backend/docs/performance.json).

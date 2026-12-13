@@ -1,10 +1,10 @@
 import asyncio, json, pytest, time, httpx, secrets, io, csv
 from fastapi.testclient import TestClient
-from backend.main import app
-from backend.providers import PROVIDERS, OpenAI, Failure
-from backend.billing import pricing, Ledger, BudgetError
-from backend.models import Config
-from backend.catalog import prompt, select
+from app.main import app
+from app.providers import PROVIDERS, OpenAI, Failure
+from app.billing import pricing, Ledger, BudgetError
+from app.models import Config
+from app.catalog import prompt, select
 from scripts.validate_bank import reference
 
 MODEL = dict(provider="openai", id="gpt-4.1-mini")
@@ -373,3 +373,16 @@ def test_manual_discovery_fallback(client,monkeypatch):
     assert client.post('/api/providers/connect',headers=h,json=params).status_code==422
     assert client.post('/api/providers/connect',headers=h,json=params|dict(allow_manual=True)).json()['manual_only']
     assert wait(client,h,launch(client,h))['rows'][0]['response']=='42'
+
+def test_independent_web_origin(client):
+    base="http://127.0.0.1:5173"
+    headers_={"Origin":base,"Sec-Fetch-Site":"cross-site","Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"authorization,content-type,idempotency-key,last-event-id"}
+    reply=client.options("/api/benchmarks",headers=headers_)
+    assert reply.status_code==200 and reply.headers["access-control-allow-origin"]==base
+    assert client.get("/").status_code==404
+    reply=client.post("/api/sessions",headers={"Origin":base,"Sec-Fetch-Site":"cross-site"})
+    assert reply.status_code==200 and reply.headers["access-control-allow-origin"]==base
+    assert "set-cookie" not in reply.headers
+    assert client.post("/api/sessions",headers={"Origin":"https://untrusted.example"}).status_code==403
+    denied=client.options("/api/benchmarks",headers=headers_|{"Origin":"https://untrusted.example"})
+    assert denied.status_code==400 and 'access-control-allow-origin' not in denied.headers

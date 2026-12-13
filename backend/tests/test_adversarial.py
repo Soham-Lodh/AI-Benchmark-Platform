@@ -1,9 +1,9 @@
 import json
-from backend.catalog import INDEX, materialize
-from backend.grading import assess
-from backend.bank.agents import World
-from backend.results import metrics
-from backend.engine import row_for
+from app.catalog import INDEX, materialize
+from app.grading import assess
+from app.bank.agents import World
+from app.results import metrics
+from app.engine import row_for
 
 
 def test_alternative_plans():

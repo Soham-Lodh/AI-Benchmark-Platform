@@ -1,11 +1,11 @@
 import asyncio, json, httpx, pytest
-from backend.providers import PROVIDERS, Failure, normalized_error
-from backend.bank.agents import TOOL
-from backend.engine import prepare, Job
-from backend.sessions import Store
-from backend.models import Config
-from backend.catalog import select
-from backend.results import metrics
+from app.providers import PROVIDERS, Failure, normalized_error
+from app.bank.agents import TOOL
+from app.engine import prepare, Job
+from app.sessions import Store
+from app.models import Config
+from app.catalog import select
+from app.results import metrics
 from .test_api import MODEL, KEY, wire
 
 CASES = {

@@ -53,12 +53,24 @@ export function filterBank(items, cfg) {
         (cfg.mode === "agents") === (r.category === "agents")),
   );
 }
+export function apiOrigin(input) {
+  const url = new URL(input);
+  const loopback=["localhost","127.0.0.1","[::1]"].includes(url.hostname);
+  if ((url.protocol!=="https:" && !(loopback && url.protocol==="http:")) || url.username || url.password || url.pathname!=="/" || url.hash || url.search) {
+    throw Error("VITE_API_ORIGIN must be a trusted HTTPS origin or a local development server.");
+  }
+  return url.origin;
+}
+const apiBase = apiOrigin(import.meta.env?.VITE_API_ORIGIN || "http://127.0.0.1:8000");
 let token = "",
   sampleData;
 export async function request(path, body, options = {}) {
   const { raw, headers, ...extra } = options;
-  const res = await fetch("/api/" + path, {
+  const res = await fetch(apiBase + "/api/" + path, {
     cache: "no-store",
+    credentials: "omit",
+    redirect: "error",
+    referrerPolicy:"no-referrer",
     method: body ? "POST" : "GET",
     ...extra,
     headers: {
@@ -79,7 +91,12 @@ export async function request(path, body, options = {}) {
 }
 export async function startSession() {
   if (!preview) {
-    token = (await request("sessions", {})).token;
+    try {
+      token = (await request("sessions", {})).token;
+    } catch (e) {
+      if (e instanceof TypeError) throw Error("Cannot reach the API at "+apiBase+". Check the backend and its allowed web origins.");
+      throw e;
+    }
   }
 }
 export function clear() {

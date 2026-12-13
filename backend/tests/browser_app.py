@@ -1,8 +1,8 @@
 """Local-only browser test fixture. No provider can perform network access."""
 
 import asyncio, httpx, sys, json, os
-from backend.main import app
-from backend.providers import PROVIDERS, OpenAI, Failure
+from app.main import app
+from app.providers import PROVIDERS, OpenAI, Failure
 
 
 class Fixture(OpenAI):
@@ -53,6 +53,6 @@ if __name__ == "__main__":
     port = int(
         sys.argv[sys.argv.index("--port") + 1]
         if "--port" in sys.argv
-        else os.getenv("PORT", 4173)
+        else os.getenv("PORT", 8000)
     )
     uvicorn.run(app, host="127.0.0.1", port=port, access_log=False)

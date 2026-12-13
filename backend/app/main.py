@@ -5,13 +5,24 @@ from pathlib import Path
 from fastapi import FastAPI, Depends, Request, Query, Header
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
+from dotenv import load_dotenv
+from urllib.parse import urlparse
 from . import catalog, results
 from .providers import PROVIDERS, Failure, safe_id
 from .sessions import Store
 from .models import Connect, Config, Probe, Review, Model
 from .engine import Job, prepare, timestamp, describe
 from .billing import Ledger, charge
+
+
+load_dotenv(Path(__file__).resolve().parents[1]/".env",override=False)
+ALLOWED_ORIGINS=[o.strip().rstrip("/") for o in os.getenv("MB_FRONTEND_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
+REQUIRE_HTTPS=os.getenv("MB_REQUIRE_HTTPS","false").lower() in ("true","yes","1")
+for allowed in ALLOWED_ORIGINS:
+    url=urlparse(allowed)
+    if url.scheme not in ("https","http") or not url.hostname or "*" in allowed or url.username or url.path or url.params or url.query or url.fragment or (url.scheme=="http" and (REQUIRE_HTTPS or url.hostname not in ("127.0.0.1","localhost","::1"))):
+        raise RuntimeError("MB_FRONTEND_ORIGINS must list exact HTTPS origins or loopback development origins.")
 
 
 @asynccontextmanager
@@ -62,16 +73,14 @@ async def expired(request, exc):
 @app.middleware("http")
 async def boundary(request, call_next):
     try:
-        origin = os.getenv("MB_ORIGIN")
-        if origin and (
-            request.headers.get("origin", origin) != origin
-            or request.url.scheme != "https"
+        origin = request.headers.get("origin")
+        if REQUIRE_HTTPS and request.url.scheme!="https":
+            return err(403,"HTTPS required.")
+        if request.url.path.startswith("/api/") and (
+            (origin and origin not in ALLOWED_ORIGINS) or
+            (not origin and request.headers.get("sec-fetch-site")=="cross-site")
         ):
-            return err(403, "Use the configured HTTPS origin.")
-        if request.headers.get(
-            "sec-fetch-site"
-        ) == "cross-site" and request.url.path.startswith("/api/"):
-            return err(403, "Cross-site request rejected.")
+            return err(403,"Web origin not allowed.")
         if request.method in ("POST", "PUT", "PATCH"):
             if (
                 "transfer-encoding" in request.headers
@@ -95,7 +104,7 @@ async def boundary(request, call_next):
             "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         }
     )
-    if os.getenv("MB_ORIGIN"):
+    if REQUIRE_HTTPS:
         response.headers["Strict-Transport-Security"] = "max-age=31536000"
     return response
 
@@ -510,5 +519,12 @@ async def report(
     )
 
 
-if Path("dist/index.html").exists():
-    app.mount("/", StaticFiles(directory="dist", html=True))
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET","POST","DELETE"],
+    allow_headers=["Authorization","Content-Type","Idempotency-Key","Last-Event-ID"],
+    expose_headers=["Content-Disposition"],
+    max_age=600,
+)

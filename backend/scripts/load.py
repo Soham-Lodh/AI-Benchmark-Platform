@@ -1,12 +1,12 @@
 """End-to-end application timing with HTTPX in-memory transport, no external traffic."""
 
 import os, platform, time, asyncio, json, httpx
-from backend.catalog import select
-from backend.models import Config
-from backend.providers import OpenAI
-from backend.sessions import Store
-from backend.engine import prepare, Job
-from backend.results import metrics
+from app.catalog import select
+from app.models import Config
+from app.providers import OpenAI
+from app.sessions import Store
+from app.engine import prepare, Job
+from app.results import metrics
 from pathlib import Path
 
 
