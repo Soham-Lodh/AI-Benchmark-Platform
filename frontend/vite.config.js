@@ -77,7 +77,11 @@ export default defineConfig(({ mode, command }) => {
         },
       },
     ],
-    build: { rollupOptions: { input: "workspace/index.html" } },
+    build: {
+      // Keep font URLs compatible with font-src 'self'.
+      assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
+      rollupOptions: { input: "workspace/index.html" },
+    },
     server: { port: 5173, strictPort: true, headers },
     preview: {
       port: 5173,

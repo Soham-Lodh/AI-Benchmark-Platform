@@ -243,3 +243,60 @@ footer nav {
     gap: 1rem;
   }
 }
+
+.mountain {
+  position: relative;
+}
+.mountain canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+.mountain[data-painted] canvas {
+  opacity: 1;
+}
+.mountain[data-painted] img {
+  opacity: 0;
+}
+.mountain button {
+  position: absolute;
+  bottom: 3%;
+  right: 2%;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--sand);
+  background: #0a0908;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.mountain button svg {
+  display: block;
+  margin: auto;
+}
+.mountain button:hover,
+.mountain button:focus-visible {
+  color: #f2f4f3;
+  border-color: var(--sand);
+}
+.mountain button:focus-visible {
+  outline: 2px solid var(--sand);
+  outline-offset: 3px;
+}
+.mountain button:not([data-paused]) .play,
+.mountain button[data-paused] .pause {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mountain canvas,
+  .mountain button {
+    display: none;
+  }
+  .mountain[data-painted] img {
+    opacity: 1;
+  }
+}

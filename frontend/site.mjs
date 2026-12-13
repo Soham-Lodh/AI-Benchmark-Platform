@@ -1,3 +1,10 @@
+import {
+  base,
+  createSurface,
+  guides as axes,
+  side,
+  summit,
+} from "./public/surface-model.js";
 import { readFileSync } from "node:fs";
 const template = readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const catalog = JSON.parse(
@@ -171,45 +178,62 @@ const pages = {
   ],
 };
 function surface() {
-  let paths = "";
-  const pt = (x, y) => [
-    276 + 128 * (x - y),
-    246 +
-      59 * (x + y) -
-      170 * Math.exp(-((x - 0.15) ** 2 + (y + 0.16) ** 2) * 3.3) -
-      76 * Math.exp(-((x + 0.69) ** 2 + (y - 0.35) ** 2) * 6) +
-      9 * Math.sin(5 * x - 2 * y),
-  ];
-  const line = (x, y) => pt(x, y).map(Math.round).join(",");
-  for (let j = 0; j <= 40; j++) {
-    const y = j / 20 - 1;
-    const a = Array.from({ length: 51 }, (_, i) => line(i / 25 - 1, y)).join(
-      " ",
-    );
-    paths +=
+  const { x, y } = createSurface();
+  function line(first, stride, color, alpha) {
+    const points = Array.from({ length: side }, (_, i) => {
+      const j = first + stride * i;
+      return x[j].toFixed(1) + "," + y[j].toFixed(1);
+    }).join(" ");
+    return (
       '<polyline points="' +
-      a +
+      points +
       '" stroke="' +
-      (j % 5 ? "#a9927d" : "#f2f4f3") +
+      color +
       '" opacity="' +
-      (j % 5 ? 0.64 : 0.95) +
-      '"/>';
+      alpha +
+      '"/>'
+    );
   }
-  for (let j = 0; j <= 20; j++)
-    paths +=
-      '<polyline points="' +
-      Array.from({ length: 41 }, (_, i) => line(j / 10 - 1, i / 20 - 1)).join(
-        " ",
-      ) +
-      '" stroke="#a9927d" opacity=".42"/>';
+  let paths = "";
+  for (let j = 0; j < side; j++)
+    paths += line(
+      j * side,
+      1,
+      j % 5 ? "#a9927d" : "#f2f4f3",
+      j % 5 ? 0.64 : 0.95,
+    );
+  for (let j = 0; j < side; j += 2) paths += line(j, side, "#a9927d", 0.42);
+  const marker =
+    'cx="' + x[summit].toFixed(1) + '" cy="' + y[summit].toFixed(1) + '"';
   return (
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 552 390" fill="none"><path d="M20 249 276 131 532 249 276 367Z" fill="#49111c" opacity=".4"/>' +
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 552 390" fill="none"><path d="' +
+    base +
+    '" fill="#49111c" opacity=".4"/>' +
     paths +
-    '<path d="M316 27V247M187 188l129 59 128-59" stroke="#f2f4f3" stroke-dasharray="3 5"/><circle cx="316" cy="86" r="11" stroke="#f2f4f3"/><circle cx="316" cy="86" r="5" fill="#f2f4f3"/></svg>'
+    '<path d="' +
+    axes +
+    '" stroke="#f2f4f3" stroke-dasharray="3 5"/><circle ' +
+    marker +
+    ' r="11" stroke="#f2f4f3"/><circle ' +
+    marker +
+    ' r="5" fill="#f2f4f3"/></svg>'
   );
 }
+
+const mountain = `<div class="mountain">
+  <img src="/surface.svg" width="552" height="390" alt="" fetchpriority="high">
+  <canvas width="552" height="390" aria-hidden="true"></canvas>
+  <button type="button" hidden aria-label="Pause mountain animation">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path class="pause" d="M4 3h2.5v10H4zM9.5 3H12v10H9.5z"/>
+      <path class="play" d="M4 2v12l10-6z"/>
+    </svg>
+  </button>
+</div><script type="module" src="/mountain.js"></script>`;
 const home =
-  '<div class="hero"><div><span class="eyebrow">AI model evaluation</span><h1>Same questions.<br><em>Clear trade-offs.</em></h1><p>Compare reasoning, accuracy, latency and cost on the same tasks. Inspect every answer before you choose a model.</p><div class="actions"><a class="cta" href="/workspace/">Start a benchmark →</a><a href="/methodology/">How scoring works →</a></div></div><figure><img src="/surface.svg" width="552" height="390" alt="" fetchpriority="high"><figcaption>300 base questions &nbsp; · &nbsp; 15 categories &nbsp; · &nbsp; 4 providers</figcaption></figure></div><div class="grid">' +
+  '<div class="hero"><div><span class="eyebrow">AI model evaluation</span><h1>Same questions.<br><em>Clear trade-offs.</em></h1><p>Compare reasoning, accuracy, latency and cost on the same tasks. Inspect every answer before you choose a model.</p><div class="actions"><a class="cta" href="/workspace/">Start a benchmark →</a><a href="/methodology/">How scoring works →</a></div></div><figure>' +
+  mountain +
+  '<figcaption>300 base questions &nbsp; · &nbsp; 15 categories &nbsp; · &nbsp; 4 providers</figcaption></figure></div><div class="grid">' +
   [
     [
       "providers",

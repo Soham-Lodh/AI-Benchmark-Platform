@@ -266,11 +266,13 @@ function App() {
       window.removeEventListener("expired", end);
     };
   }, []);
+  // Keep the initial HTML orb running until we have content or an error.
+  if (!meta && !ended && !notice) return null;
   if (!meta || ended)
     return (
       <div className="empty min-h-screen">
         <img src="/mark.svg" width="48" alt="ModelBench" />
-        <h2>{ended ? "Session ended" : notice || "Preparing workspace…"}</h2>
+        <h2>{ended ? "Session ended" : notice}</h2>
         {(ended || notice) && (
           <Button
             kind="primary"

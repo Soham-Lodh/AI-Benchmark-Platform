@@ -1,0 +1,46 @@
+/* Shared by static guides and the workspace, including nested scrolling areas. */
+html {
+  color-scheme: dark;
+  background-color: #0a0908;
+  scrollbar-color: #a9927d #0a0908;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-color: auto;
+  }
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: #0a0908;
+  }
+  ::-webkit-scrollbar-thumb {
+    min-height: 36px;
+    min-width: 36px;
+    border-radius: 100px;
+    border: 3px solid #0a0908;
+    background: #a9927d;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #f2f4f3;
+  }
+  ::-webkit-scrollbar-thumb:active {
+    border-width: 2px;
+  }
+}
+@media (forced-colors: active) {
+  html {
+    scrollbar-color: auto;
+  }
+  ::-webkit-scrollbar,
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner,
+  ::-webkit-scrollbar-thumb,
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    all: revert;
+  }
+}

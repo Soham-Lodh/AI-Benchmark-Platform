@@ -12,9 +12,32 @@
     />
     <meta name="theme-color" content="#0a0908" />
     <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/chrome.css" />
+    <link rel="stylesheet" href="/startup.css" />
   </head>
   <body>
     <div id="root"></div>
+    <div
+      class="workspace-start"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <div class="workspace-orb">
+        <img src="/mark.svg" alt="" width="32" height="32" />
+        <strong>Creating <span>workspace</span></strong>
+        <span class="workspace-dots" aria-hidden="true"
+          ><i></i><i></i><i></i
+        ></span>
+      </div>
+    </div>
+    <noscript
+      ><style>
+        .workspace-start {
+          display: none;
+        }</style
+      >Enable JavaScript to open the workspace.</noscript
+    >
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -144,3 +144,95 @@ test("Matched insights, cost filter and privacy checks", async ({ page }) => {
     ),
   ).toBeLessThanOrEqual(1);
 });
+
+test("Mountain draws only in view, while active and with motion enabled", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    window.paints = 0;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      if (this.canvas.closest(".mountain")) window.paints++;
+      return clear.apply(this, args);
+    };
+  });
+  const paints = () => page.evaluate(() => window.paints);
+  const verifyStopped = async () => {
+    // Allow the browser to deliver intersection/media changes before sampling.
+    await page.waitForTimeout(150);
+    const count = await paints();
+    await page.waitForTimeout(250);
+    expect(await paints()).toBe(count);
+    return count;
+  };
+  await page.goto("/");
+  await expect.poll(paints).toBeGreaterThan(2);
+  const control = page.locator(".mountain button");
+  await control.click();
+  await expect(control).toHaveAccessibleName("Resume mountain animation");
+  let count = await verifyStopped();
+  await control.click();
+  await expect.poll(paints).toBeGreaterThan(count);
+  await page.addStyleTag({ content: "body{padding-bottom:160vh}" });
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await expect(page.locator(".mountain")).not.toBeInViewport();
+  count = await verifyStopped();
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect.poll(paints).toBeGreaterThan(count);
+  const setHidden = (hidden) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        value: hidden,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await setHidden(true);
+  count = await verifyStopped();
+  await setHidden(false);
+  await expect.poll(paints).toBeGreaterThan(count);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(control).toBeHidden();
+  await expect(page.locator(".mountain img")).toHaveCSS("opacity", "1");
+  await verifyStopped();
+});
+
+test("Workspace orb covers pending startup and clears on success or failure", async ({
+  page,
+}) => {
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/sessions", async (route) => {
+    await pending;
+    await route.continue();
+  });
+  await page.goto("/workspace/");
+  const status = page.locator(".workspace-start");
+  await expect(status).toBeVisible();
+  await expect(status).toHaveText("Creating workspace");
+  const animations = () =>
+    status.evaluate((el) =>
+      el
+        .getAnimations({ subtree: true })
+        .filter((a) => a.playState === "running")
+        .map((a) => a.animationName),
+    );
+  await expect.poll(animations).toContain("orbit");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(animations).toEqual([]);
+  release();
+  await expect(
+    page.getByRole("heading", { name: "New benchmark" }),
+  ).toBeVisible();
+  await expect(status).toBeHidden();
+  await page.route("**/api/sessions", (route) =>
+    route.fulfill({ status: 503, json: { detail: "Unavailable" } }),
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Start a new session" }),
+  ).toBeVisible();
+  await expect(status).toBeHidden();
+});
