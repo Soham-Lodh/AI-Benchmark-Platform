@@ -5,7 +5,7 @@ from .providers import MODEL_ID, safe_id
 
 
 class Typed(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
 
 Provider = Literal["openai", "anthropic", "gemini", "groq"]
@@ -72,6 +72,10 @@ class Config(Typed):
             and self.minimum > self.budget
         ):
             raise ValueError("Preferred minimum exceeds budget")
+        if len(set(self.categories)) != len(self.categories) or len(
+            set(self.difficulties)
+        ) != len(self.difficulties):
+            raise ValueError("Repeated selection")
         if not set(self.categories) <= set(CATEGORIES) or not set(
             self.difficulties
         ) <= set(DIFFICULTY):
@@ -98,6 +102,14 @@ class Config(Typed):
         return self
 
 
+class Lookup(Typed):
+    q: str = Field(default="", max_length=140)
+    feature: Literal["all", "text", "tools", "image", "structured"] = "all"
+    offset: int = Field(default=0, ge=0, le=2000)
+    limit: int = Field(default=50, ge=1, le=200)
+    manual: str = Field(default="", max_length=140)
+
+
 class Review(Typed):
     task: str = Field(max_length=100)
     score: float = Field(ge=0, le=1)
@@ -108,4 +120,10 @@ class Probe(Typed):
     id: str = Field(pattern=MODEL_ID)
     budget: float = Field(ge=0, le=5)
     uncapped: bool = False
-    confirmed: Literal[True]
+    confirmed: bool
+
+    @model_validator(mode="after")
+    def check_confirmation(self):
+        if not self.confirmed or not safe_id(self.id):
+            raise ValueError("Confirmation required")
+        return self

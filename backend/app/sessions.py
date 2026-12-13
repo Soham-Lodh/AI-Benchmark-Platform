@@ -17,6 +17,17 @@ class Session:
         self.lock = asyncio.Lock()
         self.requests = collections.deque()
         self.pending = set()
+        self.auth = ""
+        self.exporting = False
+        self.dispatched = 0
+        self.breakers = {}
+        self.streams = 0
+
+    def available_call(self):
+        if not self.active or self.remaining() <= 0:
+            raise Failure("Session ended.", 401)
+        if self.dispatched >= int(os.getenv("MB_TOTAL_REQUESTS", "6000")):
+            raise Failure("Session request limit reached.", 429)
 
     def remaining(self, include_lease=True):
         now = time.monotonic()
@@ -46,6 +57,8 @@ class Session:
             raise Failure("Wait for the current run or cancel it first.", 409)
 
     def secrets_in(self, text):
+        if self.auth and self.auth in text:
+            return True
         return any(
             k in text
             for p in self.providers.values()
@@ -72,6 +85,7 @@ class Session:
         self.jobs.clear()
         self.intents.clear()
         self.probes.clear()
+        self.auth = ""
 
 
 class Store:
@@ -92,6 +106,7 @@ class Store:
         self.creates.append(now)
         token = secrets.token_urlsafe(36)
         self.items[token] = Session(self.pool)
+        self.items[token].auth = token
         return token
 
     async def get(self, token, touch=True):

@@ -6,6 +6,7 @@ from . import catalog, grading
 from .bank.agents import World, TOOL
 from .billing import BudgetError, Ledger, pricing, charge
 from .providers import Failure
+from .telemetry import totals
 
 
 def timestamp():
@@ -345,6 +346,12 @@ class Job:
         self.end("cancelled")
 
     def end(self, status):
+        totals.record(
+            "jobs",
+            self.elapsed
+            + (time.monotonic() - self.start_time if self.start_time else 0),
+            status != "completed" or any(m["failed"] for m in self.summary.values()),
+        )
         self.state = status
         if self.start_time:
             self.elapsed += time.monotonic() - self.start_time
@@ -406,11 +413,21 @@ class Job:
         inputs = provider.estimate_input_tokens(prepared[1])
         guard = pool.by_provider[m["provider"]]
         for n in range(3):
+            if s.breakers.get(m["key"], (0, 0))[1] > time.monotonic():
+                raise Failure(
+                    "Model paused after repeated errors. Retry after 30 seconds."
+                )
             await guard.wait(inputs + limit)
             async with s.slots, guard.slots, pool.global_slots:
                 if not s.active or self.state != "running":
                     raise asyncio.CancelledError
+                s.available_call()
+                if s.breakers.get(m["key"], (0, 0))[1] > time.monotonic():
+                    raise Failure(
+                        "Model paused after repeated errors. Retry after 30 seconds."
+                    )
                 cap = self.ledger.reserve(m["key"], m["price"], inputs, limit)
+                s.dispatched += 1
                 attempt = dict(
                     role=role,
                     model=m["key"],
@@ -426,6 +443,7 @@ class Job:
                 self.emit(
                     "task.started",
                     task=row["id"],
+                    category=row["category"],
                     model=m["key"],
                     title=self.questions[row["question"]]["title"],
                     role=role,
@@ -468,6 +486,16 @@ class Job:
                     raise
                 finally:
                     attempt["seconds"] = round(time.monotonic() - t, 5)
+                    failed = attempt["status"] != "received"
+                    totals.record("inference", attempt["seconds"], failed)
+                    if not failed:
+                        s.breakers.pop(m["key"], None)
+                    elif retry is None and self.state == "running":
+                        failures = s.breakers.get(m["key"], (0, 0))[0] + 1
+                        s.breakers[m["key"]] = (
+                            failures,
+                            time.monotonic() + 30 if failures >= 4 else 0,
+                        )
                     row["cost"] = (
                         None
                         if any(a["cost"] is None for a in row["attempts"])
@@ -498,11 +526,31 @@ class Job:
             ans = await self.call(r, m, catalog.prompt(q), image=q.get("image"))
             r["response"] = ans.text
         self.emit("evaluation.started", title=q["title"], model=r["model"])
-        r["grade"] = await self.session.pool.cpu(
-            grading.assess, q, r["response"], ans.finish, r["agent"]
+        t = time.monotonic()
+        try:
+            r["grade"] = await self.session.pool.cpu(
+                grading.assess, q, r["response"], ans.finish, r["agent"]
+            )
+        except Exception:
+            r["grade"] = grading.verdict(
+                q["method"],
+                reason="Grader unavailable. Review the response.",
+                label="Evaluation failed",
+            )
+            r["grade"]["review"] = True
+        r["grading_seconds"] = round(time.monotonic() - t, 6)
+        totals.record(
+            "grading",
+            r["grading_seconds"],
+            r["grade"]["verdict"] == "Evaluation failed",
         )
         judge = self.manifest["judge"]
-        if judge and q["method"] == "rubric" and r["grade"]["review"]:
+        if (
+            judge
+            and q["method"] == "rubric"
+            and ans.finish == "stop"
+            and r["grade"]["review"]
+        ):
             try:
                 check = await self.call(
                     r, judge, grading.judge_prompt(q, ans.text), "judge"

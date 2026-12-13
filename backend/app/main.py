@@ -11,6 +11,8 @@ from urllib.parse import urlparse
 from . import catalog, results
 from .providers import PROVIDERS, Failure, safe_id
 from .sessions import Store
+from .telemetry import totals
+from .models import Lookup
 from .models import Connect, Config, Probe, Review, Model
 from .engine import Job, prepare, timestamp, describe
 from .billing import Ledger, charge
@@ -31,7 +33,8 @@ for allowed in ALLOWED_ORIGINS:
         url.scheme not in ("https", "http")
         or not url.hostname
         or "*" in allowed
-        or url.username
+        or url.username is not None
+        or url.password is not None
         or url.path
         or url.params
         or url.query
@@ -51,11 +54,13 @@ async def lifecycle(app):
     store = app.state.store = Store()
     app.state.metadata = await store.pool.cpu(catalog.described_metadata)
     worker = asyncio.create_task(store.sweep())
+    metrics_task = asyncio.create_task(totals.publish(store))
     try:
         yield
     finally:
         worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
+        metrics_task.cancel()
+        await asyncio.gather(worker, metrics_task, return_exceptions=True)
         await asyncio.gather(*(store.end(t) for t in list(store.items)))
 
 
@@ -92,10 +97,16 @@ async def expired(request, exc):
     return err(504, "Provider timed out.")
 
 
-@app.middleware("http")
-async def boundary(request, call_next):
+async def checked(request, call_next):
     try:
         origin = request.headers.get("origin")
+        if any(
+            len(request.headers.getlist(k)) > 1
+            for k in ("origin", "authorization", "content-length", "idempotency-key")
+        ):
+            return err(400, "Duplicate header.")
+        if len(request.url.query) > 1024:
+            return err(413, "Query too large.")
         if REQUIRE_HTTPS and request.url.scheme != "https":
             return err(403, "HTTPS required.")
         if request.url.path.startswith("/api/") and (
@@ -106,6 +117,9 @@ async def boundary(request, call_next):
         if request.method in ("POST", "PUT", "PATCH"):
             if (
                 "transfer-encoding" in request.headers
+                or not re.fullmatch(
+                    r"[0-9]{1,6}", request.headers.get("content-length", "0")
+                )
                 or int(request.headers.get("content-length", 0)) > 32768
             ):
                 return err(413, "Body too large.")
@@ -113,12 +127,22 @@ async def boundary(request, call_next):
                 0
             ] != "application/json" and int(request.headers.get("content-length", 0)):
                 return err(415, "JSON required.")
-        response = await call_next(request)
+        return await call_next(request)
     except Exception:
         return err(500, "Request could not be processed safely.")
+
+
+@app.middleware("http")
+async def boundary(request, call_next):
+    started = time.monotonic()
+    response = await checked(request, call_next)
+    totals.record(
+        "api_headers", time.monotonic() - started, response.status_code >= 400
+    )
     response.headers.update(
         {
             "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow, nosnippet",
             "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
@@ -136,7 +160,9 @@ def token(req):
 
 
 async def session(req: Request):
-    if not req.headers.get("authorization", "").startswith("Bearer "):
+    if not re.fullmatch(
+        r"Bearer [A-Za-z0-9_-]{48}", req.headers.get("authorization", "")
+    ):
         raise Failure("Session required.", 401)
     return await app.state.store.get(
         token(req), not req.url.path.endswith(("/heartbeat", "/events"))
@@ -183,7 +209,7 @@ async def connect(body: Connect, s=Depends(session)):
     async with s.lock:
         s.available()
         key = body.key.get_secret_value()
-        if not re.fullmatch("[!-~]+", key):
+        if s.auth in key or not re.fullmatch("[!-~]+", key):
             raise Failure("Invalid key format.", 422)
         p = PROVIDERS[body.provider](key)
         current = asyncio.current_task()
@@ -211,8 +237,15 @@ async def connect(body: Connect, s=Depends(session)):
                 p.catalog.clear()
             if not s.active:
                 raise Failure("Session expired.", 401)
+            if any(s.secrets_in(name) for name in p.catalog):
+                raise Failure("Catalog contained sensitive material.")
             previous = s.providers.get(body.provider)
             s.providers[body.provider] = p
+            s.breakers = {
+                k: v
+                for k, v in s.breakers.items()
+                if not k.startswith(body.provider + "/")
+            }
             s.connection_versions[body.provider] = (
                 s.connection_versions.get(body.provider, 0) + 1
             )
@@ -241,14 +274,21 @@ async def disconnect(provider: str, s=Depends(session)):
         return {"disconnected": True}
 
 
+@app.post("/api/providers/{provider}/models/search")
+async def search_models(provider: str, body: Lookup, s=Depends(session)):
+    return await models(
+        provider, body.q, body.feature, body.offset, body.limit, body.manual, s
+    )
+
+
 @app.get("/api/providers/{provider}/models")
 async def models(
     provider: str,
-    q: str = "",
-    feature: str = "all",
-    offset: int = Query(0, ge=0),
+    q: str = Query("", max_length=140),
+    feature: Literal["all", "text", "image", "tools", "structured"] = "all",
+    offset: int = Query(0, ge=0, le=2000),
     limit: int = Query(100, ge=1, le=200),
-    manual: str = "",
+    manual: str = Query("", max_length=140),
     s=Depends(session),
 ):
     p = provider_for(s, provider)
@@ -278,6 +318,7 @@ async def test_model(provider: str, body: Probe, s=Depends(session)):
             )
         )
         call = p.prepare(m.id, "Reply with OK.", 64)
+        s.available_call()
         cap = ledger.reserve(m.key, pricing, p.estimate_input_tokens(call[1]), 64)
         log = dict(model=m.key, price=pricing, time=timestamp())
         s.probes.append(log)
@@ -287,6 +328,8 @@ async def test_model(provider: str, body: Probe, s=Depends(session)):
             guard = s.pool.by_provider[provider]
             await guard.wait(512)
             async with s.pool.global_slots, guard.slots, asyncio.timeout(30):
+                s.available_call()
+                s.dispatched += 1
                 ans = await p.generate(call)
             ledger.settle(m.key, cap, charge(pricing, ans.usage))
             log["usage"] = ans.usage
@@ -373,6 +416,10 @@ async def register(
     async with s.lock:
         if token(req) in cfg.model_dump_json():
             raise Failure("Use model IDs only.", 422)
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{8,100}", idempotency_key) or s.secrets_in(
+            idempotency_key
+        ):
+            raise Failure("Invalid request identifier.", 422)
         if idempotency_key in s.intents:
             job = s.job(s.intents[idempotency_key])
             if cfg != job.cfg:
@@ -453,7 +500,18 @@ async def events(key: str, req: Request, s=Depends(session)):
     if not re.fullmatch("[0-9]{1,16}", last):
         raise Failure("Invalid event cursor.", 422)
 
+    if s.streams >= 4:
+        raise Failure("Stream limit reached.", 429)
+
     async def stream():
+        s.streams += 1
+        try:
+            async for frame in frames():
+                yield frame
+        finally:
+            s.streams -= 1
+
+    async def frames():
         cursor = min(int(last), j.sequence)
         while s.active:
             j.signal.clear()
@@ -514,6 +572,7 @@ async def review(key: str, body: Review, req: Request, s=Depends(session)):
         not r
         or r["status"] != "completed"
         or len(r["reviews"]) >= 10
+        or len(body.reason.strip()) < 2
         or s.secrets_in(body.reason)
         or token(req) in body.reason
     ):
@@ -541,7 +600,19 @@ async def report(
     model: str | None = None,
     s=Depends(session),
 ):
+    if s.exporting:
+        raise Failure("An export is in progress.", 429)
+    s.exporting = True
+    try:
+        return await export_snapshot(s, key, model, format)
+    finally:
+        s.exporting = False
+
+
+async def export_snapshot(s, key, model, format):
     j = s.job(key)
+    if model and model not in j.models:
+        raise Failure("Model not in this run.", 404)
     snap = copy.deepcopy(
         dict(
             report=j.info(),

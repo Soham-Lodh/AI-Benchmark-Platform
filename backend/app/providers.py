@@ -60,6 +60,25 @@ class Answer:
 
 
 def usage(data, kind):
+    if not isinstance(data, dict) or not data:
+        return None
+    fields = {
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+        "promptTokenCount",
+        "candidatesTokenCount",
+        "cachedContentTokenCount",
+        "thoughtsTokenCount",
+        "prompt_tokens",
+        "completion_tokens",
+    }
+    if any(
+        type(data[k]) is not int or not 0 <= data[k] <= 10_000_000
+        for k in fields.intersection(data)
+    ):
+        return None
     if not data:
         return None
     if kind == "gemini":
@@ -82,6 +101,8 @@ def usage(data, kind):
             if i is not None:
                 i += c + data.get("cache_creation_input_tokens", 0)
     if not all(type(x) == int and 0 <= x <= 10000000 for x in (i, o, c)) or c > i:
+        return None
+    if r is not None and (type(r) is not int or not 0 <= r <= o):
         return None
     return dict(
         input=i,
@@ -114,6 +135,8 @@ def normalize(text, u, finish, tool):
         if f in ("completed", "stop", "end_turn")
         else f
     )
+    if f not in ("stop", "length", "refused", "tool") or not isinstance(text, str):
+        raise Failure("Provider returned an unsupported finish state or content.")
     if tool is not None and len(json.dumps(tool)) > 256:
         raise Failure("Tool call exceeds the simulator limit.")
     if not text and tool is None and f == "stop":
@@ -187,7 +210,11 @@ class Adapter:
             if not isinstance(items, list):
                 raise Failure()
             for row in items:
+                if not isinstance(row, dict):
+                    raise Failure()
                 name = str(row.get("id") or row.get("name", "")).removeprefix("models/")
+                if len(models) >= 2000:
+                    break
                 if safe_id(name):
                     models[name] = self.resolve_capabilities(name, row)
             if payload.get("nextPageToken"):

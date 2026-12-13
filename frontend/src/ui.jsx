@@ -270,10 +270,8 @@ export function Connect() {
   async function load(offset = 0, signal) {
     try {
       let r = await request(
-        base +
-          "/models?" +
-          new URLSearchParams({ q: query, feature, offset, limit: 50 }),
-        null,
+        base + "/models/search",
+        { q: query, feature, offset, limit: 50 },
         { signal },
       );
       setModels((m) => (offset ? [...m, ...r.items] : r.items));
@@ -304,9 +302,12 @@ export function Connect() {
   }
   function connect(e) {
     e.preventDefault();
+    if (busy) return;
     let secret = key.current.value.trim();
     key.current.value = "";
     visible(false);
+    if (!/^[!-~]{8,512}$/.test(secret))
+      return warn(Error("Check for spaces or missing characters in the key."));
     act(async () => {
       const response = await request("providers/connect", {
         provider: p,
@@ -390,6 +391,10 @@ export function Connect() {
               <input
                 id="key"
                 ref={key}
+                autoCapitalize="none"
+                autoCorrect="off"
+                data-1p-ignore=""
+                data-lpignore="true"
                 autoComplete="off"
                 spellCheck={false}
                 required
@@ -452,6 +457,7 @@ export function Connect() {
           <div className="cols">
             <Field
               label="Search models"
+              maxLength={140}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Model ID"
@@ -510,6 +516,9 @@ export function Connect() {
           <div className="inline">
             <input
               aria-label="Manual model ID"
+              maxLength={140}
+              autoComplete="off"
+              spellCheck={false}
               value={manual}
               onChange={(e) => enter(e.target.value)}
               placeholder="Exact model ID"
@@ -517,14 +526,15 @@ export function Connect() {
             <Button
               icon={Plus}
               busy={busy}
-              disabled={!manual.trim()}
+              disabled={
+                !/^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,139}$/.test(manual.trim()) ||
+                manual.includes("..")
+              }
               onClick={() =>
                 act(async () => {
-                  let m = await request(
-                    base +
-                      "/models?manual=" +
-                      encodeURIComponent(manual.trim()),
-                  );
+                  let m = await request(base + "/models/search", {
+                    manual: manual.trim(),
+                  });
                   if (m.state === "unsupported")
                     throw Error("Unsupported model.");
                   setModels((a) => [m, ...a.filter((x) => x.id !== m.id)]);
