@@ -8,6 +8,7 @@ class Session:
         self.created = self.last = self.beat = time.monotonic()
         self.active = True
         self.providers = {}
+        self.connection_versions = {}
         self.jobs = {}
         self.intents = {}
         self.probes = []

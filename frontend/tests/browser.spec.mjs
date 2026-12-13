@@ -1,4 +1,8 @@
 import { test, expect } from "@playwright/test";
+test.beforeEach(async ({ request }) => {
+  const resp = await request.get("http://127.0.0.1:8000/fixture-health");
+  expect(await resp.json()).toEqual({ offline: true });
+});
 test("Mocked provider to SSE progress, review and report", async ({ page }) => {
   const button = (name) => page.getByRole("button", { name, exact: true });
   await page.goto("/");

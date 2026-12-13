@@ -21,6 +21,8 @@ class Model(Typed):
     provider: Provider
     id: str = Field(pattern=MODEL_ID)
 
+    free_tier_confirmed: bool = Field(default=False, strict=True)
+
     @property
     def key(self):
         return self.provider + "/" + self.id
@@ -51,6 +53,12 @@ class Config(Typed):
 
     @model_validator(mode="after")
     def validate_options(self):
+        if (
+            self.policy == "strict"
+            and self.minimum is not None
+            and self.minimum > self.budget
+        ):
+            raise ValueError("Preferred minimum exceeds budget")
         if not set(self.categories) <= set(CATEGORIES) or not set(
             self.difficulties
         ) <= set(DIFFICULTY):

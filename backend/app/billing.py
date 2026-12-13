@@ -74,7 +74,7 @@ class Ledger:
         if self.count >= self.cfg.max_requests or self.over:
             raise BudgetError("Request or budget limit reached.")
         if self.cfg.policy == "free" and cap != 0:
-            raise BudgetError("No verified free rate.")
+            raise BudgetError("Free tier not confirmed for this model.")
         if cap is None and self.cfg.policy != "uncapped":
             raise BudgetError("Price unknown. Strict budget blocked this call.")
         amount = cap or 0

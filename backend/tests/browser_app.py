@@ -5,6 +5,11 @@ from app.main import app
 from app.providers import PROVIDERS, OpenAI, Failure
 
 
+@app.get("/fixture-health")
+async def fixture_health():
+    return {"offline": True}
+
+
 class Fixture(OpenAI):
     def __init__(self, key):
         async def answer(request):

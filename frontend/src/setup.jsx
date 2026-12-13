@@ -111,23 +111,6 @@ function Advanced() {
             {n("temperature", "Temperature", 0, 1, 0.1, true)}
             {n("max_requests", "Request limit", 1, 5000)}
             {n("turns", "Agent turn limit", 1, 10)}
-            <Select
-              label="Spending policy"
-              value={cfg.policy}
-              options={{
-                strict: "Strict budget",
-                free: "Verified free only",
-                uncapped: "Uncapped spending",
-              }}
-              onChange={(policy) => configure({ policy })}
-            />
-            {cfg.policy === "strict" && (
-              <>
-                {n("budget", "Run budget (USD)", 0, 100000, 0.01)}
-                {n("per_model", "Per model (USD)", 0, 100000, 0.01, true)}
-                {n("minimum", "Preferred minimum (USD)", 0, 100000, 0.01, true)}
-              </>
-            )}
           </>
         )}
       </div>
@@ -139,11 +122,6 @@ function Advanced() {
       ) : (
         <>
           <p className="dim">
-            {cfg.policy === "strict"
-              ? "Unpriced calls are blocked. The minimum is advisory."
-              : cfg.policy === "uncapped"
-                ? "All monetary limits are disabled. Your provider may charge you."
-                : "No provider is assumed to be free. Unverified rates are blocked."}{" "}
             Temperature applies only where supported. Use seed 0 for base
             questions.
           </p>
@@ -193,6 +171,106 @@ function Advanced() {
     </div>
   );
 }
+function Spending() {
+  const { cfg, configure } = useApp();
+  const amount = (key, label) => (
+    <Field
+      type="number"
+      min={0}
+      max={100000}
+      step="any"
+      label={label}
+      value={cfg[key] ?? ""}
+      placeholder={key === "budget" ? "Required" : "Optional"}
+      required={key === "budget"}
+      onChange={(e) =>
+        configure({
+          [key]: e.target.value === "" ? null : Number(e.target.value),
+        })
+      }
+    />
+  );
+  return (
+    <section className="panel">
+      <header className="row">
+        <h2>
+          <ShieldCheck />
+          Spending limits
+        </h2>
+        <small className="dim">USD</small>
+      </header>
+      <div className="flow">
+        <div className="cols">
+          <Select
+            label="Spending policy"
+            value={cfg.policy}
+            options={{
+              strict: "Strict budget",
+              free: "Confirmed free only",
+              uncapped: "Uncapped spending",
+            }}
+            onChange={(policy) => configure({ policy })}
+          />
+          {cfg.policy === "strict" && (
+            <>
+              {amount("budget", "Maximum total")}
+              {amount("minimum", "Preferred minimum")}
+              {amount("per_model", "Maximum per model")}
+            </>
+          )}
+        </div>
+        <p className={cfg.policy === "uncapped" ? "warning" : "dim small"}>
+          {cfg.policy === "strict"
+            ? "Unknown rates are blocked. The minimum is advisory and never triggers extra requests."
+            : cfg.policy === "free"
+              ? "Only models you confirm below can run."
+              : "Dollar limits are disabled, including for models with unknown pricing."}
+        </p>
+        <details
+          open={
+            cfg.policy === "free" ||
+            cfg.models.some((m) => m.free_tier_confirmed) ||
+            !!cfg.judge?.free_tier_confirmed
+          }
+        >
+          <summary>Free tier settings</summary>
+          <p className="warning">
+            Check your account in the provider dashboard first. Selected models
+            bypass dollar limits. ModelBench cannot verify your plan.
+          </p>
+          <div className="checks">
+            {[...cfg.models, ...(cfg.judge?.id ? [cfg.judge] : [])].map((m) => (
+              <label key={(m === cfg.judge ? "judge:" : "") + id(m)}>
+                <input
+                  type="checkbox"
+                  checked={!!m.free_tier_confirmed}
+                  onChange={(e) => {
+                    const next = {
+                      ...m,
+                      free_tier_confirmed: e.target.checked,
+                    };
+                    configure(
+                      m === cfg.judge
+                        ? { judge: next }
+                        : {
+                            models: cfg.models.map((x) => (x === m ? next : x)),
+                          },
+                    );
+                  }}
+                />
+                <span>
+                  I confirmed that {id(m)}
+                  {m === cfg.judge ? " (judge)" : ""} cannot incur charges on
+                  this account.
+                </span>
+              </label>
+            ))}
+          </div>
+        </details>
+      </div>
+    </section>
+  );
+}
 export function Setup() {
   const { cfg, configure, open, meta, providers, patch, preset, runs, reset } =
     useApp();
@@ -204,15 +282,27 @@ export function Setup() {
     models = cfg.models.length,
     connected = Object.keys(providers).length;
   const bad =
-    cfg.count > count
-      ? "Only " +
-        count +
-        " questions match. Reduce the count or expand your filters."
-      : !cfg.count || !cfg.repetitions
-        ? "Enter valid question and repetition counts."
-        : cfg.count * Math.max(2, models) * cfg.repetitions > 1800
-          ? "Reduce the run to 1,800 tasks or fewer."
-          : "";
+    !preview &&
+    models &&
+    cfg.policy === "strict" &&
+    (cfg.budget == null || cfg.minimum > cfg.budget)
+      ? "Set a maximum total at least as high as your preferred minimum."
+      : !preview &&
+          models &&
+          cfg.policy === "free" &&
+          [...cfg.models, ...(cfg.judge ? [cfg.judge] : [])].some(
+            (m) => !m.free_tier_confirmed,
+          )
+        ? "Confirm each free tier or change the spending policy."
+        : cfg.count > count
+          ? "Only " +
+            count +
+            " questions match. Reduce the count or expand your filters."
+          : !cfg.count || !cfg.repetitions
+            ? "Enter valid question and repetition counts."
+            : cfg.count * Math.max(2, models) * cfg.repetitions > 1800
+              ? "Reduce the run to 1,800 tasks or fewer."
+              : "";
   useEffect(() => {
     let ctrl = new AbortController();
     err("");
@@ -299,6 +389,7 @@ export function Setup() {
               </div>
             )}
           </section>
+          {!preview && models > 0 && <Spending />}
           <section className="panel">
             <header className="row">
               <h2>
@@ -311,7 +402,10 @@ export function Setup() {
                 onClick={() => {
                   configure({
                     ...defaultCfg,
-                    models: cfg.models,
+                    models: cfg.models.map(({ provider, id }) => ({
+                      provider,
+                      id,
+                    })),
                     categories: Object.keys(meta.categories),
                     difficulties: meta.levels,
                   });
@@ -444,7 +538,7 @@ export function Setup() {
                   {cfg.policy === "strict"
                     ? "Budget limit " + usd(cfg.budget)
                     : cfg.policy === "free"
-                      ? "Verified free only"
+                      ? "Confirmed free only"
                       : "No dollar limit"}
                 </span>
               )}

@@ -91,7 +91,14 @@ def describe(s, model):
     details = p.details(model.id)
     if details["state"] == "unsupported":
         raise Failure("This model is incompatible with text generation.", 422)
-    return dict(**details, price=pricing(model.provider, model.id), key=model.key)
+    price = pricing(model.provider, model.id)
+    if model.free_tier_confirmed:
+        price.update(
+            catalog_rates=price["usd_per_million"],
+            usd_per_million=(0, 0, 0),
+            status="user-confirmed free tier",
+        )
+    return dict(**details, price=price, key=model.key)
 
 
 def compatible(model, q, cfg):
@@ -105,6 +112,15 @@ def prepare(s, cfg, questions):
     models = [describe(s, m) for m in cfg.models]
     judge = describe(s, cfg.judge) if cfg.judge else None
     warnings = []
+    targets = models + ([judge] if judge else [])
+    if any("catalog_rates" in m["price"] for m in targets):
+        warnings.append(
+            "You marked models as free. Their calls bypass dollar limits. ModelBench cannot verify your billing plan."
+        )
+    if cfg.policy == "free" and any("catalog_rates" not in m["price"] for m in targets):
+        warnings.append(
+            "Free-only mode will block calls without your free tier confirmation."
+        )
     upper = 0
     expected = 0
     req = 0
@@ -157,9 +173,9 @@ def prepare(s, cfg, questions):
         warnings.append(
             "Uncapped mode disables all dollar limits. Provider charges may apply."
         )
-    elif upper > cfg.budget * 1e9:
+    elif cfg.policy == "strict" and upper > cfg.budget * 1e9:
         warnings.append("The budget may stop some tasks before completion.")
-    if cfg.minimum and expected < cfg.minimum * 1e9:
+    if cfg.policy == "strict" and cfg.minimum and expected < cfg.minimum * 1e9:
         warnings.append(
             "Below the preferred spending level. No extra calls will be made."
         )
@@ -202,6 +218,10 @@ class Job:
         self.elapsed = 0
         self.started = None
         self.questions = {q["id"]: q for q in manifest["questions"]}
+        self.connection_versions = {
+            m.provider: s.connection_versions.get(m.provider, 0)
+            for m in cfg.models + ([cfg.judge] if cfg.judge else [])
+        }
         self.models = {m["key"]: m for m in manifest["models"]}
         self.history = []
         self.bytes = 0
@@ -417,6 +437,8 @@ class Job:
                     return ans
                 except Failure as e:
                     attempt["status"] = str(e)
+                    if "finish" in attempt:
+                        raise
                     if e.status in (400, 401, 403, 404, 429):
                         self.ledger.settle(m["key"], cap, 0)
                         attempt["cost"] = 0

@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "demo": "vite --mode preview",
     "test": "node --test src/service.test.mjs",
+    "test:api": "node --test tests/api.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

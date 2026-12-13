@@ -347,42 +347,128 @@ def test_judge_error(client):
     assert [x["role"] for x in row["attempts"]] == ["model", "judge"]
     assert row["grade"]["verdict"] == "Needs review"
 
-def test_individual_exports(client):
-    h=headers(client)
-    connect(client,h)
-    second=MODEL|{"id":"gpt-4.1-mini-2025-04-14"}
-    url=launch(client,h,DEFAULT|{"models":[MODEL,second]})
-    wait(client,h,url)
-    scope="openai/gpt-4.1-mini"
-    for ext in ("json","html","csv","pdf"):
-        res=client.get(url+"/report",headers=h,params={"model":scope,"format":ext})
-        assert res.status_code==200 and second['id'].encode() not in res.content
-        if ext=='json':
-            report=res.json()
-            assert list(report["metrics"])==[scope]
-            assert len(report["rows"])==5
-            assert report["report"]["budget"]["requests"]==5
-            assert report["report"]["budget"]["cost"]==pytest.approx(sum(r["cost"] for r in report["rows"]))
-    assert client.get(url+"/report?model=unknown",headers=h).status_code==404
-    assert len(client.get(url+"/report",headers=h).json()["rows"])==10
 
-def test_manual_discovery_fallback(client,monkeypatch):
-    fake(monkeypatch,lambda req:httpx.Response(403) if req.method=="GET" else wire('42'))
-    h=headers(client)
-    params=dict(key=KEY,provider="openai")
-    assert client.post('/api/providers/connect',headers=h,json=params).status_code==422
-    assert client.post('/api/providers/connect',headers=h,json=params|dict(allow_manual=True)).json()['manual_only']
-    assert wait(client,h,launch(client,h))['rows'][0]['response']=='42'
+def test_individual_exports(client):
+    h = headers(client)
+    connect(client, h)
+    second = MODEL | {"id": "gpt-4.1-mini-2025-04-14"}
+    url = launch(client, h, DEFAULT | {"models": [MODEL, second]})
+    wait(client, h, url)
+    scope = "openai/gpt-4.1-mini"
+    for ext in ("json", "html", "csv", "pdf"):
+        res = client.get(
+            url + "/report", headers=h, params={"model": scope, "format": ext}
+        )
+        assert res.status_code == 200 and second["id"].encode() not in res.content
+        if ext == "json":
+            report = res.json()
+            assert list(report["metrics"]) == [scope]
+            assert len(report["rows"]) == 5
+            assert report["report"]["budget"]["requests"] == 5
+            assert report["report"]["budget"]["cost"] == pytest.approx(
+                sum(r["cost"] for r in report["rows"])
+            )
+    assert client.get(url + "/report?model=unknown", headers=h).status_code == 404
+    assert len(client.get(url + "/report", headers=h).json()["rows"]) == 10
+
+
+def test_manual_discovery_fallback(client, monkeypatch):
+    fake(
+        monkeypatch,
+        lambda req: httpx.Response(403) if req.method == "GET" else wire("42"),
+    )
+    h = headers(client)
+    params = dict(key=KEY, provider="openai")
+    assert (
+        client.post("/api/providers/connect", headers=h, json=params).status_code == 422
+    )
+    assert client.post(
+        "/api/providers/connect", headers=h, json=params | dict(allow_manual=True)
+    ).json()["manual_only"]
+    assert wait(client, h, launch(client, h))["rows"][0]["response"] == "42"
+
 
 def test_independent_web_origin(client):
-    base="http://127.0.0.1:5173"
-    headers_={"Origin":base,"Sec-Fetch-Site":"cross-site","Access-Control-Request-Method":"POST","Access-Control-Request-Headers":"authorization,content-type,idempotency-key,last-event-id"}
-    reply=client.options("/api/benchmarks",headers=headers_)
-    assert reply.status_code==200 and reply.headers["access-control-allow-origin"]==base
-    assert client.get("/").status_code==404
-    reply=client.post("/api/sessions",headers={"Origin":base,"Sec-Fetch-Site":"cross-site"})
-    assert reply.status_code==200 and reply.headers["access-control-allow-origin"]==base
+    base = "http://127.0.0.1:5173"
+    headers_ = {
+        "Origin": base,
+        "Sec-Fetch-Site": "cross-site",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type,idempotency-key,last-event-id",
+    }
+    reply = client.options("/api/benchmarks", headers=headers_)
+    assert (
+        reply.status_code == 200
+        and reply.headers["access-control-allow-origin"] == base
+    )
+    assert client.get("/").status_code == 404
+    reply = client.post(
+        "/api/sessions", headers={"Origin": base, "Sec-Fetch-Site": "cross-site"}
+    )
+    assert (
+        reply.status_code == 200
+        and reply.headers["access-control-allow-origin"] == base
+    )
     assert "set-cookie" not in reply.headers
-    assert client.post("/api/sessions",headers={"Origin":"https://untrusted.example"}).status_code==403
-    denied=client.options("/api/benchmarks",headers=headers_|{"Origin":"https://untrusted.example"})
-    assert denied.status_code==400 and 'access-control-allow-origin' not in denied.headers
+    assert (
+        client.post(
+            "/api/sessions", headers={"Origin": "https://untrusted.example"}
+        ).status_code
+        == 403
+    )
+    denied = client.options(
+        "/api/benchmarks", headers=headers_ | {"Origin": "https://untrusted.example"}
+    )
+    assert (
+        denied.status_code == 400
+        and "access-control-allow-origin" not in denied.headers
+    )
+
+
+def test_free_tier_is_explicit_and_per_model(client):
+    h = headers(client)
+    connect(client, h)
+    cfg = DEFAULT | dict(
+        policy="free",
+        budget=0,
+        models=[
+            MODEL | dict(free_tier_confirmed=True),
+            MODEL | dict(id="gpt-4.1-mini-2025-04-14"),
+        ],
+    )
+    data = wait(client, h, launch(client, h, cfg))
+    price = data["models"][0]["price"]
+    assert (
+        price["status"] == "user-confirmed free tier" and price["catalog_rates"][0] > 0
+    )
+    for row in data["rows"]:
+        if row["model"] == "openai/gpt-4.1-mini":
+            assert row["cost"] == 0 and row["status"] == "completed"
+        else:
+            assert row["status"] == "budget exhausted" and not row["attempts"]
+
+
+def test_replacement_requires_new_approval(client):
+    h = headers(client)
+    connect(client, h)
+    run = client.post(
+        "/api/benchmarks", json=DEFAULT, headers=h | {"Idempotency-Key": "change-key"}
+    ).json()
+    connect(client, h, KEY + "2")
+    assert (
+        client.post("/api/benchmarks/" + run["id"] + "/start", headers=h).status_code
+        == 409
+    )
+
+
+def test_no_conflicting_limits(client):
+    h = headers(client)
+    connect(client, h)
+    assert (
+        client.post(
+            "/api/benchmarks/estimate",
+            json=DEFAULT | dict(minimum=3, budget=2),
+            headers=h,
+        ).status_code
+        == 422
+    )

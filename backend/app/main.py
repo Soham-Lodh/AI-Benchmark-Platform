@@ -16,13 +16,34 @@ from .engine import Job, prepare, timestamp, describe
 from .billing import Ledger, charge
 
 
-load_dotenv(Path(__file__).resolve().parents[1]/".env",override=False)
-ALLOWED_ORIGINS=[o.strip().rstrip("/") for o in os.getenv("MB_FRONTEND_ORIGINS","http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
-REQUIRE_HTTPS=os.getenv("MB_REQUIRE_HTTPS","false").lower() in ("true","yes","1")
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+ALLOWED_ORIGINS = [
+    o.strip().rstrip("/")
+    for o in os.getenv(
+        "MB_FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+    ).split(",")
+    if o.strip()
+]
+REQUIRE_HTTPS = os.getenv("MB_REQUIRE_HTTPS", "false").lower() in ("true", "yes", "1")
 for allowed in ALLOWED_ORIGINS:
-    url=urlparse(allowed)
-    if url.scheme not in ("https","http") or not url.hostname or "*" in allowed or url.username or url.path or url.params or url.query or url.fragment or (url.scheme=="http" and (REQUIRE_HTTPS or url.hostname not in ("127.0.0.1","localhost","::1"))):
-        raise RuntimeError("MB_FRONTEND_ORIGINS must list exact HTTPS origins or loopback development origins.")
+    url = urlparse(allowed)
+    if (
+        url.scheme not in ("https", "http")
+        or not url.hostname
+        or "*" in allowed
+        or url.username
+        or url.path
+        or url.params
+        or url.query
+        or url.fragment
+        or (
+            url.scheme == "http"
+            and (REQUIRE_HTTPS or url.hostname not in ("127.0.0.1", "localhost", "::1"))
+        )
+    ):
+        raise RuntimeError(
+            "MB_FRONTEND_ORIGINS must list exact HTTPS origins or loopback development origins."
+        )
 
 
 @asynccontextmanager
@@ -74,13 +95,13 @@ async def expired(request, exc):
 async def boundary(request, call_next):
     try:
         origin = request.headers.get("origin")
-        if REQUIRE_HTTPS and request.url.scheme!="https":
-            return err(403,"HTTPS required.")
+        if REQUIRE_HTTPS and request.url.scheme != "https":
+            return err(403, "HTTPS required.")
         if request.url.path.startswith("/api/") and (
-            (origin and origin not in ALLOWED_ORIGINS) or
-            (not origin and request.headers.get("sec-fetch-site")=="cross-site")
+            (origin and origin not in ALLOWED_ORIGINS)
+            or (not origin and request.headers.get("sec-fetch-site") == "cross-site")
         ):
-            return err(403,"Web origin not allowed.")
+            return err(403, "Web origin not allowed.")
         if request.method in ("POST", "PUT", "PATCH"):
             if (
                 "transfer-encoding" in request.headers
@@ -170,10 +191,19 @@ async def connect(body: Connect, s=Depends(session)):
             try:
                 await p.validate_credentials()
             except asyncio.TimeoutError:
-                if not body.allow_manual:raise
+                if not body.allow_manual:
+                    raise
                 p.catalog.clear()
             except Failure as e:
-                if not body.allow_manual or e.status not in (403,404,429,500,502,503,504):
+                if not body.allow_manual or e.status not in (
+                    403,
+                    404,
+                    429,
+                    500,
+                    502,
+                    503,
+                    504,
+                ):
                     raise Failure(
                         str(e), 422 if e.status in (401, 403) else e.status
                     ) from None
@@ -182,6 +212,9 @@ async def connect(body: Connect, s=Depends(session)):
                 raise Failure("Session expired.", 401)
             previous = s.providers.get(body.provider)
             s.providers[body.provider] = p
+            s.connection_versions[body.provider] = (
+                s.connection_versions.get(body.provider, 0) + 1
+            )
             if previous:
                 await previous.close()
             return page(p)
@@ -382,6 +415,14 @@ async def launch(s, key, retry):
             s.available()
             for m in j.cfg.models + ([j.cfg.judge] if j.cfg.judge else []):
                 describe(s, m)
+                if (
+                    s.connection_versions.get(m.provider, 0)
+                    != j.connection_versions[m.provider]
+                ):
+                    raise Failure(
+                        "Provider credentials changed. Create a new run to confirm spending settings.",
+                        409,
+                    )
             j.start(retry)
         return j.info()
 
@@ -494,7 +535,10 @@ async def review(key: str, body: Review, req: Request, s=Depends(session)):
 
 @app.get("/api/benchmarks/{key}/report")
 async def report(
-    key: str, format: Literal["json", "csv", "html", "pdf"] = "json", model: str | None = None, s=Depends(session)
+    key: str,
+    format: Literal["json", "csv", "html", "pdf"] = "json",
+    model: str | None = None,
+    s=Depends(session),
 ):
     j = s.job(key)
     snap = copy.deepcopy(
@@ -507,8 +551,9 @@ async def report(
         )
     )
     if model is not None:
-        if model not in j.models: raise Failure("Model not in this run.",404)
-        results.single_model(snap,model)
+        if model not in j.models:
+            raise Failure("Model not in this run.", 404)
+        results.single_model(snap, model)
     data, mime = await s.pool.cpu(results.render, snap, format)
     return Response(
         data,
@@ -523,8 +568,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=False,
-    allow_methods=["GET","POST","DELETE"],
-    allow_headers=["Authorization","Content-Type","Idempotency-Key","Last-Event-ID"],
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
     expose_headers=["Content-Disposition"],
     max_age=600,
 )
