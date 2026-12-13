@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.env*
+!.env.example
+.venv/
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.log
+.DS_Store
+
+node_modules
