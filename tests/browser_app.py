@@ -1,0 +1,58 @@
+"""Local-only browser test fixture. No provider can perform network access."""
+
+import asyncio, httpx, sys, json, os
+from backend.main import app
+from backend.providers import PROVIDERS, OpenAI, Failure
+
+
+class Fixture(OpenAI):
+    def __init__(self, key):
+        async def answer(request):
+            if key != "offline-fixture":
+                return httpx.Response(401)
+            if request.method == "GET":
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [
+                            {"id": "gpt-4.1-mini"},
+                            {"id": "gpt-4.1-mini-2025-04-14"},
+                            {"id": "text-embedding-3-small"},
+                        ]
+                    },
+                )
+            await asyncio.sleep(0.3)
+            return httpx.Response(
+                200,
+                json={
+                    "status": "completed",
+                    "output": [
+                        {
+                            "type": "message",
+                            "content": [
+                                {"type": "output_text", "text": "Final answer: 42"}
+                            ],
+                        }
+                    ],
+                    "usage": {"input_tokens": 30, "output_tokens": 15},
+                },
+            )
+
+        super().__init__(key, httpx.MockTransport(answer))
+
+
+def offline(key):
+    raise Failure("Only the offline OpenAI fixture is available.", 422)
+
+
+PROVIDERS.update({name: offline for name in PROVIDERS})
+PROVIDERS["openai"] = Fixture
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(
+        sys.argv[sys.argv.index("--port") + 1]
+        if "--port" in sys.argv
+        else os.getenv("PORT", 4173)
+    )
+    uvicorn.run(app, host="127.0.0.1", port=port, access_log=False)

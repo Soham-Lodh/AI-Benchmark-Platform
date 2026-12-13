@@ -1,0 +1,226 @@
+export const preview = import.meta.env?.MODE === "preview";
+export const presets = {
+  Quick: 15,
+  Standard: 50,
+  Advanced: 100,
+  Comprehensive: 300,
+  Custom: 0,
+};
+export const labels = {
+  openai: "OpenAI",
+  gemini: "Gemini",
+  anthropic: "Anthropic",
+  groq: "Groq",
+};
+export const defaultCfg = {
+  mode: "mixed",
+  count: 15,
+  repetitions: 1,
+  seed: 42,
+  max_output: 1024,
+  turns: 7,
+  policy: "strict",
+  budget: 1,
+  timeout: 60,
+  max_requests: 600,
+  minimum: null,
+  temperature: null,
+  per_model: null,
+  judge: null,
+  models: [],
+};
+export const pct = (x) => (x == null ? "—" : Math.round(100 * x) + "%");
+export const usd = (x) =>
+  x == null
+    ? "Unknown"
+    : "$" +
+      (x === 0
+        ? "0.00"
+        : x.toFixed(Number.isInteger(x * 100) ? 2 : x < 0.01 ? 6 : 4));
+export const title = (x) => x[0].toUpperCase() + x.slice(1);
+export const score = (r) => r.reviews.at(-1) || r.grade;
+export const id = (m) => m.provider + "/" + m.id;
+export const fmtTime = (x) =>
+  [Math.floor(x / 60), Math.floor(x % 60)]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+export function filterBank(items, cfg) {
+  return items.filter(
+    (r) =>
+      cfg.categories.includes(r.category) &&
+      cfg.difficulties.includes(r.difficulty) &&
+      (cfg.mode === "mixed" ||
+        (cfg.mode === "agents") === (r.category === "agents")),
+  );
+}
+let token = "",
+  sampleData;
+export async function request(path, body, options = {}) {
+  const { raw, headers, ...extra } = options;
+  const res = await fetch("/api/" + path, {
+    cache: "no-store",
+    method: body ? "POST" : "GET",
+    ...extra,
+    headers: {
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event("expired"));
+    throw Error(
+      (await res.json().catch(() => null))?.error ||
+        "Unable to reach ModelBench.",
+    );
+  }
+  return raw ? res : res.json();
+}
+export async function startSession() {
+  if (!preview) {
+    token = (await request("sessions", {})).token;
+  }
+}
+export function clear() {
+  token = "";
+}
+export async function subscribe(run, update, signal) {
+  let seq = 0;
+  while (!signal.aborted) {
+    try {
+      let res = await request("benchmarks/" + run + "/events", null, {
+        raw: true,
+        signal,
+        headers: { "Last-Event-ID": String(seq) },
+      });
+      let reader = res.body.pipeThrough(new TextDecoderStream()).getReader(),
+        buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += value;
+        let frames = buf.split("\n\n");
+        buf = frames.pop();
+        for (const frame of frames) {
+          const data = frame.split("\n").find((x) => x.startsWith("data: "));
+          if (data) {
+            let v = JSON.parse(data.slice(6));
+            seq = v.snapshot.seq;
+            update(v);
+            if (!["running", "cancelling"].includes(v.snapshot.state)) return;
+          }
+        }
+      }
+    } catch {
+      if (signal.aborted) return;
+    }
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+}
+export async function samples() {
+  if (!sampleData) sampleData = await (await fetch("/samples.json")).json();
+  return sampleData;
+}
+export function localMetrics(rows) {
+  const group = (arr) => {
+    let graded = arr.filter((r) => score(r).score != null),
+      correct = graded.filter((r) => score(r).score === 1).length;
+    return {
+      n: arr.length,
+      completed: arr.length,
+      graded: graded.length,
+      accuracy: graded.length ? correct / graded.length : null,
+      correct,
+      score: graded.length
+        ? graded.reduce((s, r) => s + score(r).score, 0) / graded.length
+        : null,
+      coverage: graded.length / arr.length,
+      completion: 1,
+      success: correct / arr.length,
+    };
+  };
+  return Object.fromEntries(
+    [...new Set(rows.map((x) => x.model))].map((m) => {
+      const rs = rows.filter((r) => r.model === m);
+      const stats = { ...group(rs), cost: 0, usage: {}, sample: true };
+      for (let k of ["category", "difficulty"])
+        stats[k] = Object.fromEntries(
+          [...new Set(rs.map((x) => x[k]))].map((x) => [
+            x,
+            group(rs.filter((r) => r[k] === x)),
+          ]),
+        );
+      return [m, stats];
+    }),
+  );
+}
+export function save(blob, name) {
+  let a = document.createElement("a");
+  a.download = name;
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+export function localReport(run, format) {
+  const report = {
+    sample: true,
+    notice: "Precomputed grading fixtures. No live model measurements.",
+    ...run,
+    metrics: localMetrics(run.rows),
+  };
+  let content = JSON.stringify(report, null, 2);
+  if (format === "csv") {
+    const cell = (x) =>
+      '"' +
+      String(x ?? "")
+        .replace(/^[\s]*[+=@-]/, (v) => "'" + v)
+        .replaceAll('"', '""') +
+      '"';
+    content = [
+      "Sample model,Question,Trial,Verdict,Score,Response,Data",
+      ...run.rows.map((r) =>
+        [
+          r.model,
+          r.question,
+          r.trial,
+          score(r).verdict,
+          score(r).score,
+          r.response,
+          JSON.stringify({
+            question: run.questions[r.question],
+            record: r,
+            metrics: report.metrics[r.model],
+            config: run.config,
+          }),
+        ]
+          .map(cell)
+          .join(","),
+      ),
+    ].join("\r\n");
+  }
+  if (format === "html" || format === "pdf") {
+    content =
+      "<!doctype html><meta charset=utf-8><title>ModelBench sample</title><style>body{font:16px system-ui;padding:20px}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>ModelBench sample</h1><pre>" +
+      JSON.stringify(
+        report,
+        (k, v) => (k === "image" ? "Chart in application" : v),
+        2,
+      )
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;") +
+      "</pre>";
+    if (format === "pdf") {
+      const w = window.open("", "_blank");
+      if (!w) throw Error("Allow popups to print a sample PDF.");
+      w.document.write(content);
+      w.document.close();
+      w.print();
+      return;
+    }
+  }
+  save(
+    new Blob([content], { type: "text/plain" }),
+    "modelbench-sample." + format,
+  );
+}

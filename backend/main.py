@@ -1,0 +1,508 @@
+import asyncio, os, copy, json, time, secrets, re
+from contextlib import asynccontextmanager
+from typing import Literal
+from pathlib import Path
+from fastapi import FastAPI, Depends, Request, Query, Header
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse, Response
+from fastapi.staticfiles import StaticFiles
+from . import catalog, results
+from .providers import PROVIDERS, Failure, safe_id
+from .sessions import Store
+from .models import Connect, Config, Probe, Review, Model
+from .engine import Job, prepare, timestamp, describe
+from .billing import Ledger, charge
+
+
+@asynccontextmanager
+async def lifecycle(app):
+    store = app.state.store = Store()
+    worker = asyncio.create_task(store.sweep())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        await asyncio.gather(*(store.end(t) for t in list(store.items)))
+
+
+app = FastAPI(
+    title="ModelBench",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifecycle,
+)
+
+
+def err(status, msg):
+    return JSONResponse({"error": msg}, status)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    return err(
+        422,
+        "Invalid options. Check model names, counts, input ranges and judge selection.",
+    )
+
+
+@app.exception_handler(Failure)
+async def rejected(request, exc):
+    return err(
+        exc.status if exc.status in (401, 404, 409, 422, 429, 413) else 502, str(exc)
+    )
+
+
+@app.exception_handler(asyncio.TimeoutError)
+async def expired(request, exc):
+    return err(504, "Provider timed out.")
+
+
+@app.middleware("http")
+async def boundary(request, call_next):
+    try:
+        origin = os.getenv("MB_ORIGIN")
+        if origin and (
+            request.headers.get("origin", origin) != origin
+            or request.url.scheme != "https"
+        ):
+            return err(403, "Use the configured HTTPS origin.")
+        if request.headers.get(
+            "sec-fetch-site"
+        ) == "cross-site" and request.url.path.startswith("/api/"):
+            return err(403, "Cross-site request rejected.")
+        if request.method in ("POST", "PUT", "PATCH"):
+            if (
+                "transfer-encoding" in request.headers
+                or int(request.headers.get("content-length", 0)) > 32768
+            ):
+                return err(413, "Body too large.")
+            if request.headers.get("content-type", "").split(";")[
+                0
+            ] != "application/json" and int(request.headers.get("content-length", 0)):
+                return err(415, "JSON required.")
+        response = await call_next(request)
+    except Exception:
+        return err(500, "Request could not be processed safely.")
+    response.headers.update(
+        {
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        }
+    )
+    if os.getenv("MB_ORIGIN"):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
+    return response
+
+
+def token(req):
+    return req.headers.get("authorization", "").removeprefix("Bearer ")
+
+
+async def session(req: Request):
+    if not req.headers.get("authorization", "").startswith("Bearer "):
+        raise Failure("Session required.", 401)
+    return await app.state.store.get(
+        token(req), not req.url.path.endswith(("/heartbeat", "/events"))
+    )
+
+
+@app.get("/healthz")
+@app.get("/readyz")
+async def ready():
+    return {"status": "ok", "version": catalog.VERSION, "code_execution": False}
+
+
+@app.post("/api/sessions")
+async def create():
+    return dict(token=app.state.store.new(), heartbeat=15)
+
+
+@app.post("/api/sessions/heartbeat")
+async def heartbeat(s=Depends(session)):
+    s.beat = time.monotonic()
+    return dict(seconds=int(s.remaining(False)), providers=list(s.providers))
+
+
+@app.delete("/api/sessions/current")
+async def terminate(req: Request, s=Depends(session)):
+    await app.state.store.end(token(req))
+    return {"ended": True}
+
+
+def page(p, query="", feature="all", offset=0, limit=100):
+    data = [
+        p.details(n)
+        for n in p.catalog
+        if query.lower() in n.lower()
+        and (feature == "all" or p.catalog[n].get(feature) is True)
+    ]
+    return dict(
+        items=data[offset : offset + limit], total=len(data), manual_only=not p.catalog
+    )
+
+
+@app.post("/api/providers/connect")
+async def connect(body: Connect, s=Depends(session)):
+    async with s.lock:
+        s.available()
+        key = body.key.get_secret_value()
+        if not re.fullmatch("[!-~]+", key):
+            raise Failure("Invalid key format.", 422)
+        p = PROVIDERS[body.provider](key)
+        current = asyncio.current_task()
+        s.pending.add(current)
+        try:
+            try:
+                await p.validate_credentials()
+            except Failure as e:
+                if not body.allow_manual or e.status not in (403, 404, 502):
+                    raise Failure(
+                        str(e), 422 if e.status in (401, 403) else e.status
+                    ) from None
+                p.catalog.clear()
+            if not s.active:
+                raise Failure("Session expired.", 401)
+            previous = s.providers.get(body.provider)
+            s.providers[body.provider] = p
+            if previous:
+                await previous.close()
+            return page(p)
+        finally:
+            s.pending.discard(current)
+            if s.providers.get(body.provider) != p:
+                await p.close()
+
+
+def provider_for(s, k):
+    if k not in s.providers:
+        raise Failure("Provider is disconnected.", 404)
+    return s.providers[k]
+
+
+@app.delete("/api/providers/{provider}")
+async def disconnect(provider: str, s=Depends(session)):
+    async with s.lock:
+        s.available()
+        p = provider_for(s, provider)
+        del s.providers[provider]
+        await p.close()
+        return {"disconnected": True}
+
+
+@app.get("/api/providers/{provider}/models")
+async def models(
+    provider: str,
+    q: str = "",
+    feature: str = "all",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+    manual: str = "",
+    s=Depends(session),
+):
+    p = provider_for(s, provider)
+    if manual:
+        if not safe_id(manual) or s.secrets_in(manual):
+            raise Failure("Invalid model identifier.", 422)
+        return p.details(manual)
+    return page(p, q, feature, offset, limit)
+
+
+@app.post("/api/providers/{provider}/models/test")
+async def test_model(provider: str, body: Probe, s=Depends(session)):
+    async with s.lock:
+        s.available()
+        p = provider_for(s, provider)
+        if not safe_id(body.id) or s.secrets_in(body.id):
+            raise Failure("Invalid model identifier.", 422)
+        if len(s.probes) >= 24:
+            raise Failure("Probe quota reached.", 429)
+        m = Model(provider=provider, id=body.id)
+        pricing = describe(s, m)["price"]
+        ledger = Ledger(
+            Config(
+                models=[m],
+                budget=body.budget,
+                policy="uncapped" if body.uncapped else "strict",
+            )
+        )
+        call = p.prepare(m.id, "Reply with OK.", 64)
+        cap = ledger.reserve(m.key, pricing, p.estimate_input_tokens(call[1]), 64)
+        log = dict(model=m.key, price=pricing, time=timestamp())
+        s.probes.append(log)
+        current = asyncio.current_task()
+        s.pending.add(current)
+        try:
+            guard = s.pool.by_provider[provider]
+            await guard.wait(512)
+            async with s.pool.global_slots, guard.slots, asyncio.timeout(30):
+                ans = await p.generate(call)
+            ledger.settle(m.key, cap, charge(pricing, ans.usage))
+            log["usage"] = ans.usage
+            if not ans.text or ans.finish == "refused":
+                raise Failure("Probe returned no usable text.", 422)
+            p.verified.add(m.id)
+            return dict(model=p.details(m.id), billing=ledger.info())
+        except Failure as e:
+            log["status"] = "failed"
+            raise Failure(str(e), 422) from None
+        finally:
+            log.update(ledger.info())
+            s.pending.discard(current)
+
+
+@app.get("/api/questions/categories")
+async def categories(s=Depends(session)):
+    return catalog.public_metadata()["categories"]
+
+
+@app.get("/api/questions/presets")
+async def presets(s=Depends(session)):
+    return catalog.PRESETS
+
+
+@app.get("/api/questions/metadata")
+async def metadata(s=Depends(session)):
+    return catalog.public_metadata()
+
+
+@app.get("/api/questions/{base}")
+async def question(base: str, v: int = Query(0, ge=0, le=10), s=Depends(session)):
+    row = next((r for r in catalog.INDEX if r["base"] == base), None)
+    if not row:
+        raise Failure("Unknown question.", 404)
+    q = await s.pool.cpu(catalog.materialize, row, v)
+    return {
+        k: v
+        for k, v in q.items()
+        if k
+        in [
+            "id",
+            "title",
+            "category",
+            "prompt",
+            "contract",
+            "difficulty",
+            "image",
+            "method",
+            "required",
+        ]
+    }
+
+
+async def plan(s, cfg):
+    if s.secrets_in(cfg.model_dump_json()):
+        raise Failure("Use only model identifiers.", 422)
+    try:
+        questions = await s.pool.cpu(catalog.select, cfg)
+    except ValueError as e:
+        raise Failure(
+            str(e) if str(e).startswith("Only ") else "Incompatible selection.", 422
+        ) from None
+    return prepare(s, cfg, questions)
+
+
+@app.post("/api/benchmarks/estimate")
+async def estimate(cfg: Config, req: Request, s=Depends(session)):
+    if token(req) in cfg.model_dump_json():
+        raise Failure("Use model IDs only.", 422)
+    manifest = await plan(s, cfg)
+    return dict(
+        **manifest["estimate"], models=manifest["models"], judge=manifest["judge"]
+    )
+
+
+@app.post("/api/benchmarks")
+async def register(
+    cfg: Config,
+    req: Request,
+    s=Depends(session),
+    idempotency_key: str = Header(min_length=8, max_length=100),
+):
+    async with s.lock:
+        if token(req) in cfg.model_dump_json():
+            raise Failure("Use model IDs only.", 422)
+        if idempotency_key in s.intents:
+            job = s.job(s.intents[idempotency_key])
+            if cfg != job.cfg:
+                raise Failure("Different settings for this request ID.", 409)
+            return job.info()
+        s.available()
+        if (
+            len(s.jobs) >= 12
+            or sum(len(j.rows) for j in s.jobs.values())
+            + cfg.repetitions * cfg.count * len(cfg.models)
+            > 3600
+            or sum(j.bytes for j in s.jobs.values()) > 24000000
+        ):
+            raise Failure(
+                "Session quota reached. Export before starting a new session.", 429
+            )
+        manifest = await plan(s, cfg)
+        s.available()
+        job = Job(s, cfg, manifest)
+        s.jobs[job.id] = job
+        s.intents[idempotency_key] = job.id
+        return job.info()
+
+
+@app.get("/api/benchmarks")
+async def history(s=Depends(session)):
+    return [j.info() for j in s.jobs.values()]
+
+
+@app.get("/api/benchmarks/{key}")
+async def info(key: str, s=Depends(session)):
+    return s.job(key).info()
+
+
+async def launch(s, key, retry):
+    async with s.lock:
+        j = s.job(key)
+        if retry and j.state not in ("completed", "cancelled"):
+            raise Failure("Only finished runs can be retried.", 409)
+        if j.state != "running" and (j.state == "ready" or retry):
+            s.available()
+            for m in j.cfg.models + ([j.cfg.judge] if j.cfg.judge else []):
+                describe(s, m)
+            j.start(retry)
+        return j.info()
+
+
+@app.post("/api/benchmarks/{key}/start")
+async def start(key: str, s=Depends(session)):
+    return await launch(s, key, False)
+
+
+@app.post("/api/benchmarks/{key}/retry")
+async def retry(key: str, s=Depends(session)):
+    return await launch(s, key, True)
+
+
+@app.post("/api/benchmarks/{key}/cancel")
+async def cancel(key: str, s=Depends(session)):
+    async with s.lock:
+        j = s.job(key)
+        await j.cancel()
+        return j.info()
+
+
+@app.get("/api/benchmarks/{key}/events")
+async def events(key: str, req: Request, s=Depends(session)):
+    j = s.job(key)
+    last = req.headers.get("last-event-id", "0") or "0"
+    if not re.fullmatch("[0-9]{1,16}", last):
+        raise Failure("Invalid event cursor.", 422)
+
+    async def stream():
+        cursor = min(int(last), j.sequence)
+        while s.active:
+            j.signal.clear()
+            new = [v for v in j.events if v["seq"] > cursor]
+            if new or j.state != "running":
+                cursor = j.sequence
+                payload = dict(
+                    snapshot=j.info(), events=new, expiring=s.remaining() < 60
+                )
+                yield f"id: {cursor}\ndata: {json.dumps(payload)}\n\n"
+                if j.state != "running":
+                    return
+            try:
+                await asyncio.wait_for(j.signal.wait(), 10)
+            except TimeoutError:
+                if s.remaining() < 60:
+                    j.emit("session.expiring")
+                else:
+                    yield ": keep-alive\n\n"
+            await asyncio.sleep(0.12)
+
+    return StreamingResponse(
+        stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
+    )
+
+
+@app.get("/api/benchmarks/{key}/results")
+async def rows(
+    key: str,
+    s=Depends(session),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+):
+    j = s.job(key)
+    data = list(j.rows.values())[offset : offset + limit]
+    qs = {r["question"]: j.questions[r["question"]] for r in data}
+    return dict(
+        rows=data,
+        total=len(j.rows),
+        questions=qs,
+        config=j.manifest["config"],
+        models=j.manifest["models"],
+    )
+
+
+@app.get("/api/benchmarks/{key}/metrics")
+async def metrics(key: str, s=Depends(session)):
+    return await s.pool.cpu(
+        results.metrics, copy.deepcopy(list(s.job(key).rows.values()))
+    )
+
+
+@app.post("/api/benchmarks/{key}/reviews")
+async def review(key: str, body: Review, req: Request, s=Depends(session)):
+    j = s.job(key)
+    r = j.rows.get(body.task)
+    if (
+        not r
+        or r["status"] != "completed"
+        or len(r["reviews"]) >= 10
+        or s.secrets_in(body.reason)
+        or token(req) in body.reason
+    ):
+        raise Failure("Cannot apply this review.", 422)
+    r["reviews"].append(
+        dict(
+            time=timestamp(),
+            score=body.score,
+            reason=body.reason,
+            verdict="Correct"
+            if body.score == 1
+            else "Incorrect"
+            if body.score == 0
+            else "Partially correct",
+            manual=True,
+        )
+    )
+    return r["reviews"][-1]
+
+
+@app.get("/api/benchmarks/{key}/report")
+async def report(
+    key: str, format: Literal["json", "csv", "html", "pdf"] = "json", s=Depends(session)
+):
+    j = s.job(key)
+    snap = copy.deepcopy(
+        dict(
+            report=j.info(),
+            manifest=j.manifest,
+            rows=list(j.rows.values()),
+            previous_attempts=j.history,
+            session_probes_separate=s.probes,
+        )
+    )
+    data, mime = await s.pool.cpu(results.render, snap, format)
+    return Response(
+        data,
+        media_type=mime,
+        headers={
+            "Content-Disposition": f'attachment; filename="modelbench-{key[:8]}.{format}"'
+        },
+    )
+
+
+if Path("dist/index.html").exists():
+    app.mount("/", StaticFiles(directory="dist", html=True))

@@ -1,0 +1,11 @@
+.git
+.env*
+.venv
+node_modules
+dist
+**/__pycache__
+*.log
+playwright-report
+test-results
+docs
+tests

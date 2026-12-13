@@ -1,0 +1,12 @@
+{
+  "environment": "Linux x86_64 Python 3.12.16",
+  "test": "200 tasks, two model IDs, one mocked provider, 10 ms injected network sleep. RPM and TPM set high for this process. Synthetic zero responses, no real inference.",
+  "setup_seconds": 0.2034,
+  "scheduler_seconds_including_mock_wait": 0.832,
+  "aggregation_seconds": 0.0011,
+  "tasks_per_second": 240.37,
+  "peak_parallel_requests": 3,
+  "requests": 200,
+  "completed": 200,
+  "graded": 108
+}
