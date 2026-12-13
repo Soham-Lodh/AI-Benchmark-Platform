@@ -2,6 +2,8 @@
 
 Compare AI model responses using identical questions, inspectable grades and explicit spending limits. The two projects deploy independently. Each has its own build context, dependencies, environment example, tests and Dockerfile.
 
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Visit_ModelBench-000000?style=for-the-badge&logo=vercel)](https://ai-benchmark-app.vercel.app/)
+
 | Project | Runtime | Local address | Setup |
 | --- | --- | --- | --- |
 | [frontend](frontend/) | React 19, Tailwind CSS, Vite | http://localhost:5173 | [Web setup](frontend/README.md) |
