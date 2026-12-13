@@ -55,13 +55,24 @@ export function filterBank(items, cfg) {
 }
 export function apiOrigin(input) {
   const url = new URL(input);
-  const loopback=["localhost","127.0.0.1","[::1]"].includes(url.hostname);
-  if ((url.protocol!=="https:" && !(loopback && url.protocol==="http:")) || url.username || url.password || url.pathname!=="/" || url.hash || url.search) {
-    throw Error("VITE_API_ORIGIN must be a trusted HTTPS origin or a local development server.");
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (
+    (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.hash ||
+    url.search
+  ) {
+    throw Error(
+      "VITE_API_ORIGIN must be a trusted HTTPS origin or a local development server.",
+    );
   }
   return url.origin;
 }
-const apiBase = apiOrigin(import.meta.env?.VITE_API_ORIGIN || "http://127.0.0.1:8000");
+const apiBase = apiOrigin(
+  import.meta.env?.VITE_API_ORIGIN || "http://127.0.0.1:8000",
+);
 let token = "",
   sampleData;
 export async function request(path, body, options = {}) {
@@ -70,7 +81,7 @@ export async function request(path, body, options = {}) {
     cache: "no-store",
     credentials: "omit",
     redirect: "error",
-    referrerPolicy:"no-referrer",
+    referrerPolicy: "no-referrer",
     method: body ? "POST" : "GET",
     ...extra,
     headers: {
@@ -94,7 +105,12 @@ export async function startSession() {
     try {
       token = (await request("sessions", {})).token;
     } catch (e) {
-      if (e instanceof TypeError) throw Error("Cannot reach the API at "+apiBase+". Check the backend and its allowed web origins.");
+      if (e instanceof TypeError)
+        throw Error(
+          "Cannot reach the API at " +
+            apiBase +
+            ". Check the backend and its allowed web origins.",
+        );
       throw e;
     }
   }
@@ -136,7 +152,13 @@ export async function subscribe(run, update, signal) {
   }
 }
 export async function samples() {
-  if (!sampleData) sampleData = await (await fetch("/samples.json")).json();
+  if (!sampleData)
+    sampleData = fetch("/samples.json")
+      .then((r) => r.json())
+      .catch((err) => {
+        sampleData = null;
+        throw err;
+      });
   return sampleData;
 }
 export function localMetrics(rows) {
@@ -179,13 +201,20 @@ export function save(blob, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
-export function selectedSample(run,scope) {
+export function selectedSample(run, scope) {
   if (!scope) return run;
-  const rows = run.rows.filter(row=>row.model===scope)
-  return {...run,rows,models:{[scope]:run.models[scope]},config:{...run.config,models:[scope]},estimate:{tasks:rows.length,requests:0,estimate:0},events:run.events?.filter(event=>event.model===scope)}
+  const rows = run.rows.filter((row) => row.model === scope);
+  return {
+    ...run,
+    rows,
+    models: { [scope]: run.models[scope] },
+    config: { ...run.config, models: [scope] },
+    estimate: { tasks: rows.length, requests: 0, estimate: 0 },
+    events: run.events?.filter((event) => event.model === scope),
+  };
 }
-export function localReport(source, format, scope="") {
-  const run = selectedSample(source,scope);
+export function localReport(source, format, scope = "") {
+  const run = selectedSample(source, scope);
   const report = {
     sample: true,
     notice: "Precomputed grading fixtures. No live model measurements.",

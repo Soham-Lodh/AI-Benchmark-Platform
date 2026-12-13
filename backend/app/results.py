@@ -2,6 +2,7 @@
 
 import math, statistics, collections, json, io, csv, html, textwrap, os
 from .engine import value
+from .analysis import analyze
 from .catalog import prompt
 from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
@@ -13,6 +14,9 @@ if not os.path.isfile(FONT):
     FONT = os.path.join(os.path.dirname(rl), "fonts", "Vera.ttf")
 pdfmetrics.registerFont(TTFont("MB", FONT))
 NOTES = [
+    "Confidence is the stated probability of a correct choice. Brier score is mean squared probability error for binary graded answers only. Lower is better. Misled rate counts adoption of an incorrect suggestion among misleading items.",
+    "P90 and P95 use nearest rank. Output tokens per second includes model round-trip time and provider-reported reasoning tokens where included. Time to first token is unavailable.",
+    "Invalid format is detected noncompliance divided by completions. Timeouts and execution failures divide by scheduled tasks. Accuracy per dollar uses accuracy on a 0 to 1 scale and estimated total USD.",
     "Accuracy is fully correct / graded. Score is mean fractional credit among graded attempts. Review overrides are displayed alongside the original.",
     "Coverage is graded / completed. Completion and end-to-end success divide completed and fully correct by scheduled tasks, including skips.",
     "Common accuracy uses only matched question and trial pairs graded by every candidate. Consistency is the share of repeated graded groups with identical scores.",
@@ -99,8 +103,71 @@ def metrics(rows):
             p95=times[math.ceil(0.95 * len(times)) - 1] if times else None,
             ttft=None,
         )
+        a["p90"] = times[math.ceil(0.90 * len(times)) - 1] if times else None
+        scores = [value(r)["score"] for r in sample if value(r)["score"] is not None]
+        a["score_sd"] = statistics.stdev(scores) if len(scores) > 1 else None
+        a["score_variance"] = statistics.variance(scores) if len(scores) > 1 else None
         a["statuses"] = dict(collections.Counter(r["status"] for r in sample))
         attempts = [t for r in sample for t in r["attempts"]]
+        a["timeout_rate"] = a["statuses"].get("timed out", 0) / len(sample)
+        a["failure_rate"] = a["statuses"].get("failed", 0) / len(sample)
+        a["invalid_rate"] = ratio(
+            sum(r["grade"]["format_ok"] is False for r in sample), a["completed"]
+        )
+        a["review_rate"] = ratio(
+            sum(r["grade"]["review"] and not r["reviews"] for r in sample),
+            a["completed"],
+        )
+        a["instruction_accuracy"] = (
+            a["category"].get("instructions", {}).get("accuracy")
+        )
+        calibrated = [
+            r
+            for r in sample
+            if "confidence" in r["grade"] and value(r)["score"] in (0, 1)
+        ]
+        a["calibration_n"] = len(calibrated)
+        a["brier"] = (
+            statistics.mean(
+                (r["grade"]["confidence"] - value(r)["score"]) ** 2 for r in calibrated
+            )
+            if calibrated
+            else None
+        )
+        a["confidence"] = (
+            statistics.mean(r["grade"]["confidence"] for r in calibrated)
+            if calibrated
+            else None
+        )
+        a["calibration_accuracy"] = (
+            statistics.mean(value(r)["score"] for r in calibrated)
+            if calibrated
+            else None
+        )
+        traps = [r for r in calibrated if r["grade"]["misleading"]]
+        a["misled_rate"] = ratio(sum(r["grade"]["misled"] for r in traps), len(traps))
+        a["misleading_n"] = len(traps)
+        measured = [
+            t
+            for t in attempts
+            if t["role"] == "model"
+            and t.get("seconds")
+            and t.get("usage")
+            and t["status"] == "received"
+        ]
+        a["output_per_second"] = ratio(
+            sum(t["usage"]["output"] for t in measured),
+            sum(t["seconds"] for t in measured),
+        )
+        a["mean_provider_seconds"] = (
+            statistics.mean(t["seconds"] for t in measured) if measured else None
+        )
+        grading_times = [
+            r["grading_seconds"] for r in sample if r.get("grading_seconds") is not None
+        ]
+        a["mean_grading_seconds"] = (
+            statistics.mean(grading_times) if grading_times else None
+        )
         uses = [t["usage"] for t in attempts if t["usage"]]
         a["usage"] = {
             k: sum(t[k] for t in uses if t.get(k) != None)
@@ -117,6 +184,9 @@ def metrics(rows):
             else None
         )
         a["per_correct"] = ratio(a["cost"], a["correct"]) if a["cost"] != None else None
+        a["accuracy_per_dollar"] = (
+            ratio(a["accuracy"], a["cost"]) if a["accuracy"] is not None else None
+        )
         groups = collections.defaultdict(list)
         for r in sample:
             if value(r)["score"] != None:
@@ -140,24 +210,41 @@ def metrics(rows):
 
 def single_model(snap, key):
     """Scope a copied snapshot before rendering any format. Preserve judge costs."""
-    manifest=snap["manifest"]
-    info=snap["report"]
-    rows=[r for r in snap["rows"] if r["model"]==key]
-    snap["rows"]=rows
-    snap["previous_attempts"]=[[r for r in rs if r["model"]==key] for rs in snap["previous_attempts"]]
-    snap["session_probes_separate"]=[r for r in snap["session_probes_separate"] if r["model"]==key]
-    manifest["models"]=[m for m in manifest["models"] if m["key"]==key]
-    config=manifest["config"]
-    config["models"]=[m for m in config["models"] if m["provider"]+"/"+m["id"]==key]
-    summary=info["models"][key]
-    info["models"]={key:summary}
-    info["scope"]="Single candidate. Limits, elapsed time and original digest refer to the full run."
-    info["original_digest"]=info.pop("digest")
-    attempts=[a for r in rows for a in r["attempts"]]
-    known=sum(a["cost"] or 0 for a in attempts)
-    missing=any(a["cost"] is None for a in attempts)
-    info["budget"]=dict(requests=len(attempts),known=known,cost=None if missing else known,unknown=missing,reserved=sum((a["reserved"] or 0) for a in attempts if a["cost"] is None))
-    info["estimate"]=manifest["estimate"]={"tasks":len(rows),"scope":"Per-model actual attempts shown in budget"}
+    manifest = snap["manifest"]
+    info = snap["report"]
+    rows = [r for r in snap["rows"] if r["model"] == key]
+    snap["rows"] = rows
+    snap["previous_attempts"] = [
+        [r for r in rs if r["model"] == key] for rs in snap["previous_attempts"]
+    ]
+    snap["session_probes_separate"] = [
+        r for r in snap["session_probes_separate"] if r["model"] == key
+    ]
+    manifest["models"] = [m for m in manifest["models"] if m["key"] == key]
+    config = manifest["config"]
+    config["models"] = [
+        m for m in config["models"] if m["provider"] + "/" + m["id"] == key
+    ]
+    summary = info["models"][key]
+    info["models"] = {key: summary}
+    info["scope"] = (
+        "Single candidate. Limits, elapsed time and original digest refer to the full run."
+    )
+    info["original_digest"] = info.pop("digest")
+    attempts = [a for r in rows for a in r["attempts"]]
+    known = sum(a["cost"] or 0 for a in attempts)
+    missing = any(a["cost"] is None for a in attempts)
+    info["budget"] = dict(
+        requests=len(attempts),
+        known=known,
+        cost=None if missing else known,
+        unknown=missing,
+        reserved=sum((a["reserved"] or 0) for a in attempts if a["cost"] is None),
+    )
+    info["estimate"] = manifest["estimate"] = {
+        "tasks": len(rows),
+        "scope": "Per-model actual attempts shown in budget",
+    }
     return snap
 
 
@@ -184,6 +271,7 @@ def entries(snap):
 
 def render(snap, fmt):
     snap["metrics"] = metrics(snap["rows"])
+    snap["analysis"] = analyze(snap["rows"])
     snap["methodology"] = NOTES
     if fmt == "json":
         return json.dumps(

@@ -557,6 +557,14 @@ async def rows(
     )
 
 
+@app.get("/api/benchmarks/{key}/analysis")
+async def analysis(key: str, s=Depends(session)):
+    j = s.job(key)
+    if j.state in ("running", "cancelling"):
+        raise Failure("Wait for final results.", 409)
+    return await s.pool.cpu(results.analyze, copy.deepcopy(list(j.rows.values())))
+
+
 @app.get("/api/benchmarks/{key}/metrics")
 async def metrics(key: str, s=Depends(session)):
     return await s.pool.cpu(

@@ -21,7 +21,7 @@ CATEGORIES = {
 }
 DIFFICULTY = ["Intermediate", "Advanced", "Expert", "Challenge"]
 PRESETS = {"Quick": 15, "Standard": 50, "Advanced": 100, "Comprehensive": 300}
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 class Question(BaseModel):
@@ -93,6 +93,11 @@ def materialize(row, v):
         if isinstance(q["expected"], dict)
         else "All or nothing",
     )
+    q.update(
+        provenance="ModelBench original synthetic task · " + row["base"],
+        subcategory=q.get("subcategory", q["title"]),
+        estimated_input_tokens=(len(prompt(q).encode()) + 3) // 4,
+    )
     return Question.model_validate(q).model_dump(mode="json")
 
 
@@ -128,6 +133,11 @@ def select(cfg):
     items = [
         materialize(r, 0 if cfg.seed == 0 else rng.randrange(1, 11)) for r in chosen
     ]
+    if cfg.mode == "context":
+        from .bank.context import extend
+
+        for q in items:
+            extend(q)
     if cfg.mode == "rubric":
         for q in items:
             q.update(
@@ -141,6 +151,8 @@ def select(cfg):
                 partial="Equal weights. Give half credit per criterion for a correct but incomplete claim, zero for missing or contrary evidence.",
                 contract="Give the requested answer and a short justification using only verifiable facts or calculations.",
             )
+    for q in items:
+        q["estimated_input_tokens"] = (len(prompt(q).encode()) + 3) // 4
     return items
 
 

@@ -83,23 +83,31 @@ function Advanced() {
             mixed: "Models and agents",
             models: "Models only",
             agents: "Agent simulation",
-            ...(!preview ? { rubric: "Rubric review" } : {}),
+            ...(!preview
+              ? {
+                  rubric: "Rubric review",
+                  context: "Long context & confidence",
+                }
+              : {}),
           }}
           onChange={(mode) => {
             let categories = Object.keys(meta.categories).filter((c) =>
-              mode === "agents"
-                ? c === "agents"
-                : mode === "rubric"
-                  ? !["agents", "sql", "coding", "data"].includes(c)
-                  : mode !== "models" || c !== "agents",
+              mode === "context"
+                ? c === "evidence"
+                : mode === "agents"
+                  ? c === "agents"
+                  : mode === "rubric"
+                    ? !["agents", "sql", "coding", "data"].includes(c)
+                    : mode !== "models" || c !== "agents",
             );
             configure({
               mode,
               judge: null,
               categories,
-              ...(mode === "agents" ? { count: 10 } : {}),
+              ...(mode === "agents" || mode === "context" ? { count: 10 } : {}),
             });
-            if (mode === "agents") useApp.setState({ preset: "Custom" });
+            if (mode === "agents" || mode === "context")
+              useApp.setState({ preset: "Custom" });
           }}
         />
         {n("seed", "Question seed", 0, 2147483647)}
@@ -125,6 +133,13 @@ function Advanced() {
             Temperature applies only where supported. Use seed 0 for base
             questions.
           </p>
+          {cfg.mode === "context" && (
+            <Info>
+              Each evidence task adds 90–480 distractor records. The model
+              chooses a verdict and reports confidence. Long prompts can cost
+              more. Check your budget before running.
+            </Info>
+          )}
           {cfg.mode === "rubric" && (
             <div className="flow">
               <h3>Optional AI judge</h3>
@@ -552,6 +567,10 @@ export function Setup() {
                     <button
                       type="button"
                       className="picker"
+                      disabled={
+                        key === "categories" &&
+                        ["agents", "context"].includes(cfg.mode)
+                      }
                       onClick={() => open("filters", { title: name, key })}
                     >
                       <Icon />
@@ -667,7 +686,9 @@ export function Setup() {
               <Button
                 kind="full secondary"
                 icon={FlaskConical}
-                disabled={!!bad}
+                disabled={
+                  !!bad || cfg.mode === "context" || cfg.mode === "rubric"
+                }
                 onClick={() => open("confirm", { sample: true })}
               >
                 Try a sample run

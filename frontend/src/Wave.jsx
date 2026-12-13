@@ -11,13 +11,20 @@ export function Wave({ active = false }) {
       const w = canvas.clientWidth,
         h = canvas.clientHeight,
         ratio = Math.min(2, devicePixelRatio);
-      canvas.width = w * ratio;
-      canvas.height = h * ratio;
+      if (
+        canvas.width !== Math.floor(w * ratio) ||
+        canvas.height !== Math.floor(h * ratio)
+      ) {
+        canvas.width = w * ratio;
+        canvas.height = h * ratio;
+      }
+      ctx.resetTransform();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.scale((ratio * w) / 820, (ratio * h) / 210);
       const gauss = (x, c, s) => Math.exp(-Math.pow((x - c) / s, 2));
       for (let j = 0; j < 51; j++) {
         let z = j / 50;
-        let pts = [];
+
         for (let i = 0; i < 173; i++) {
           let x = i * 5.1 - 16 + z * 43;
           let a = gauss(x, 513 - 146 * z + 12 * Math.sin(t), 107 - 24 * z);
@@ -45,7 +52,7 @@ export function Wave({ active = false }) {
                 ? "#f2f4f3"
                 : "#a9927d"
               : "#49111c";
-          pts.push([x, y]);
+
           ctx.fillStyle = tone;
           ctx.globalAlpha =
             alpha * (tone === "#49111c" ? 0.94 : 0.39 + 0.49 * ridge);
@@ -60,6 +67,8 @@ export function Wave({ active = false }) {
     obs.observe(canvas);
     if (active && !matchMedia("(prefers-reduced-motion: reduce)").matches)
       frame = setInterval(() => {
+        if (document.hidden || canvas.getBoundingClientRect().bottom < 0)
+          return;
         t += 0.04;
         draw();
       }, 72);

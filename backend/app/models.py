@@ -49,7 +49,7 @@ class Config(Typed):
     difficulties: list[str] = Field(
         default_factory=lambda: DIFFICULTY.copy(), min_length=1, max_length=4
     )
-    mode: Literal["mixed", "models", "agents", "rubric"] = "mixed"
+    mode: Literal["mixed", "models", "agents", "rubric", "context"] = "mixed"
     count: int = Field(default=15, ge=1, le=300)
     repetitions: int = Field(default=1, ge=1, le=5)
     budget: float = Field(default=1, ge=0, le=100000)
@@ -92,6 +92,8 @@ class Config(Typed):
             or self.judge.key in (m.key for m in self.models)
         ):
             raise ValueError("Judge must be independent")
+        if self.mode == "context" and self.categories != ["evidence"]:
+            raise ValueError("Select evidence for context mode")
         if self.mode == "rubric" and set(self.categories) & {
             "agents",
             "sql",

@@ -1270,3 +1270,45 @@ th {
 aside > .info {
   margin-top: 1rem;
 }
+
+.scatter {
+  width: 100%;
+  font-size: 12px;
+  font-weight: 500;
+  fill: var(--snow);
+}
+.scatter line {
+  stroke: var(--line);
+}
+.segments,
+.range {
+  display: flex;
+  margin: 0.65rem 0 0.35rem;
+}
+.track.segments div + div {
+  background: var(--snow);
+}
+.inset,
+.tablewrap,
+.flow,
+.cols > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tablewrap :is(td, th):first-child {
+  max-width: 19rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--ink);
+}
+@media (max-width: 640px) {
+  .tablewrap :is(td, th):first-child {
+    max-width: 8rem;
+    min-width: 6rem;
+  }
+}
+.skeleton {
+  min-height: 165px;
+  color: var(--sand);
+  background: var(--card);
+}

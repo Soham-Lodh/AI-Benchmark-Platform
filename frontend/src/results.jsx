@@ -49,6 +49,7 @@ import {
   preview,
 } from "./service.mjs";
 import { active, retry, stop } from "./runs.mjs";
+import Insights from "./Insights.jsx";
 import { Wave } from "./Wave.jsx";
 const seconds = (x) => (x == null ? "—" : x.toFixed(2) + " s");
 const short = (x) => (x.includes("/") ? x.slice(x.indexOf("/") + 1) : x);
@@ -141,8 +142,9 @@ export function Bank() {
       <div className="pageTitle">
         <h1>Question bank</h1>
         <p>
-          {meta.items.length} base questions across {Object.keys(meta.categories).length} categories, each with 10 reproducible
-          variants.
+          {meta.items.length} base questions across{" "}
+          {Object.keys(meta.categories).length} categories, each with 10
+          reproducible variants.
         </p>
       </div>
       <section className="panel flow">
@@ -179,9 +181,11 @@ export function Bank() {
                 try {
                   const q = preview
                     ? (await samples()).find((x) => x.id === i.base + ".0")
-                    : await request("questions/"+encodeURIComponent(i.base));
+                    : await request("questions/" + encodeURIComponent(i.base));
                   open("question", { q });
-                } catch (error) { warn(error); }
+                } catch (error) {
+                  warn(error);
+                }
               }}
             >
               <div>
@@ -297,6 +301,23 @@ function Running({ r }) {
             <Pairs
               items={{
                 Completed: sum("completed"),
+                Remaining: r.estimate.tasks - done,
+                "Live accuracy": pct(
+                  sum("graded") ? sum("correct") / sum("graded") : null,
+                ),
+                "Latest category":
+                  [...(r.events || [])].reverse().find((e) => e.category)
+                    ?.category || "—",
+                "Est. remaining":
+                  !r.sample &&
+                  done >= 8 &&
+                  done < r.estimate.tasks &&
+                  r.elapsed > 4 &&
+                  !sum("failed") &&
+                  !sum("skipped")
+                    ? "~" +
+                      fmtTime((r.elapsed * (r.estimate.tasks - done)) / done)
+                    : "—",
                 Failed: sum("failed"),
                 Correct: sum("correct"),
                 Graded: sum("graded"),
@@ -363,10 +384,15 @@ function Results({ run }) {
     [model, choose] = useState(""),
     [cat, category] = useState(""),
     [q, search] = useState(""),
-    [count, more] = useState(30),
+    [difficulty, level] = useState(""),
+    [slow, latency] = useState(""),
+    [price, cost] = useState(""),
+    [pageIndex, more] = useState(0),
     [sort, order] = useState("accuracy"),
     [asc, reverse] = useState(false);
   useEffect(() => {
+    const controller = new AbortController();
+    const get = (path) => request(path, null, { signal: controller.signal });
     let live = true;
     (async () => {
       if (run.sample) {
@@ -375,34 +401,42 @@ function Results({ run }) {
         return;
       }
       const base = "benchmarks/" + run.id;
-      let rows = [],
-        questions = {},
-        config,
-        models;
-      let stats = await request(base + "/metrics");
-      do {
-        let page = await request(
-          base + "/results?limit=150&offset=" + rows.length,
+      const [stats, analysis, first] = await Promise.all([
+        get(base + "/metrics"),
+        get(base + "/analysis"),
+        get(base + "/results?limit=200"),
+      ]);
+      const pages = [first];
+      for (let offset = 200; offset < first.total; offset += 400) {
+        const offsets = [offset, offset + 200].filter((n) => n < first.total);
+        pages.push(
+          ...(await Promise.all(
+            offsets.map((n) => get(base + "/results?limit=200&offset=" + n)),
+          )),
         );
-        if (!live) return;
-        rows.push(...page.rows);
-        Object.assign(questions, page.questions);
-        config = page.config;
-        models = page.models;
-        if (rows.length >= page.total || !page.rows.length) break;
-      } while (live);
+      }
       if (live) {
-        set({ rows, questions, metrics: stats, models, config });
+        set({
+          rows: pages.flatMap((p) => p.rows),
+          questions: Object.assign({}, ...pages.map((p) => p.questions)),
+          metrics: stats,
+          analysis,
+          models: first.models,
+          config: first.config,
+        });
         wait(false);
       }
     })().catch((e) => {
+      if (!live) return;
       err(e.message);
       wait(false);
     });
     return () => {
       live = false;
+      controller.abort();
     };
   }, [rev, run]);
+  useEffect(() => more(0), [q, cat, filter, model, difficulty, slow, price]);
   if (error)
     return (
       <section className="panel mt-10">
@@ -419,7 +453,7 @@ function Results({ run }) {
     );
   if (loading)
     return (
-      <div className="empty">
+      <div className="empty skeleton" role="status">
         <LoaderCircle className="spin" />
         Calculating results…
       </div>
@@ -437,11 +471,16 @@ function Results({ run }) {
       (!model || x.model === model) &&
       (!filter || verdict(x) === filter) &&
       (!cat || x.category === cat) &&
+      (!difficulty || x.difficulty === difficulty) &&
+      (!slow || (x.latency != null && x.latency >= Number(slow))) &&
+      (!price || (x.cost != null && x.cost <= Number(price))) &&
       (!q ||
         (questions[x.question].title + " " + x.response + " " + x.question)
           .toLowerCase()
           .includes(q.toLowerCase())),
   );
+  const lastPage = Math.max(0, Math.ceil(filtered.length / 30) - 1),
+    page = Math.min(pageIndex, lastPage);
   const groups = [...new Set(rows.map((x) => x[group]))];
   const names = Object.fromEntries(
     Object.entries(meta.categories).map(([k, c]) => [k, c.name]),
@@ -449,6 +488,7 @@ function Results({ run }) {
   const columns = {
     ...mnames,
     median: "Median",
+    p90: "P90",
     p95: "P95",
     cost: "Est. cost",
     per_correct: "Cost / correct",
@@ -573,6 +613,24 @@ function Results({ run }) {
                           (m.usage.output ?? "—"),
                         "Reasoning tokens": m.usage.reasoning ?? "—",
                         "Mean task time": seconds(m.mean),
+                        "Output tokens / round-trip second":
+                          m.output_per_second?.toFixed(1) ?? "—",
+                        "First token": "Unavailable",
+                        "Usage coverage": pct(m.usage_coverage),
+                        "Mean provider time": seconds(m.mean_provider_seconds),
+                        "Mean grading time":
+                          m.mean_grading_seconds != null
+                            ? (m.mean_grading_seconds * 1000).toFixed(2) + " ms"
+                            : "—",
+                        "Accuracy per dollar":
+                          m.accuracy_per_dollar?.toFixed(2) ?? "—",
+                        "Score std. deviation": m.score_sd?.toFixed(3) ?? "—",
+                        "Score variance": m.score_variance?.toFixed(3) ?? "—",
+                        "Timeout rate": pct(m.timeout_rate),
+                        "Execution failures": pct(m.failure_rate),
+                        "Detected format errors": pct(m.invalid_rate),
+                        "Needs review": pct(m.review_rate),
+                        "Instruction accuracy": pct(m.instruction_accuracy),
                         Consistency: pct(m.consistency),
                         Refusals: pct(m.refusal_rate),
                         "Format compliance": pct(m.format_compliance),
@@ -599,6 +657,13 @@ function Results({ run }) {
                 </pre>
               </details>
             </section>
+            {all.analysis && (
+              <Insights
+                analysis={all.analysis}
+                metrics={metrics}
+                names={names}
+              />
+            )}
             <section className="panel flow">
               <div className="row">
                 <h2>
@@ -674,10 +739,38 @@ function Results({ run }) {
               value={cat}
               onChange={category}
             />
+            <Select
+              label="Difficulty"
+              options={options(meta.levels, "All levels")}
+              value={difficulty}
+              onChange={level}
+            />
+            {!run.sample && (
+              <>
+                <Field
+                  type="number"
+                  label="Min latency (s)"
+                  min="0"
+                  step="any"
+                  placeholder="Any"
+                  value={slow}
+                  onChange={(e) => latency(e.target.value)}
+                />
+                <Field
+                  type="number"
+                  label="Max cost (USD)"
+                  min="0"
+                  step="any"
+                  placeholder="Any"
+                  value={price}
+                  onChange={(e) => cost(e.target.value)}
+                />
+              </>
+            )}
           </div>
           <small>{filtered.length} matching tasks</small>
           <div>
-            {filtered.slice(0, count).map((r) => (
+            {filtered.slice(page * 30, page * 30 + 30).map((r) => (
               <button
                 key={r.id}
                 className="row listing"
@@ -704,10 +797,21 @@ function Results({ run }) {
               </button>
             ))}
           </div>
-          {filtered.length > count && (
-            <Button kind="full" onClick={() => more(count + 30)}>
-              Show more
-            </Button>
+          {lastPage > 0 && (
+            <div className="row">
+              <Button disabled={page === 0} onClick={() => more(page - 1)}>
+                Previous
+              </Button>
+              <span>
+                Page {page + 1} of {lastPage + 1}
+              </span>
+              <Button
+                disabled={page === lastPage}
+                onClick={() => more(page + 1)}
+              >
+                Next
+              </Button>
+            </div>
           )}
         </section>
       </div>
@@ -771,6 +875,12 @@ export function Inspector() {
         {q.id} · {q.difficulty} · {q.method}
       </small>
       <ChartInfo q={q} />
+      {q.provenance && (
+        <small>
+          {q.provenance} · {q.subcategory} · ~{q.estimated_input_tokens} text
+          tokens
+        </small>
+      )}
       {peers.length > 1 && (
         <label className="check">
           <input
@@ -858,10 +968,15 @@ export function Export() {
     [busy, wait] = useState(""),
     [scope, setScope] = useState("");
   const names = Object.keys(run.models);
-  const name = scope ? "-"+scope.replace(/[^a-zA-Z0-9_.-]/g,"-") : "";
+  const name = scope ? "-" + scope.replace(/[^a-zA-Z0-9_.-]/g, "-") : "";
   return (
     <Modal title="Export report">
-      <Select label="Report scope" options={options(names,"All models")} value={scope} onChange={setScope} />
+      <Select
+        label="Report scope"
+        options={options(names, "All models")}
+        value={scope}
+        onChange={setScope}
+      />
       <p>
         Includes questions, responses, grading evidence, manual reviews and run
         settings.
@@ -878,7 +993,11 @@ export function Export() {
               if (run.sample) localReport(run, f, scope);
               else {
                 let res = await request(
-                  "benchmarks/" + run.id + "/report?format=" + f + (scope ? "&model="+encodeURIComponent(scope) : ""),
+                  "benchmarks/" +
+                    run.id +
+                    "/report?format=" +
+                    f +
+                    (scope ? "&model=" + encodeURIComponent(scope) : ""),
                   null,
                   { raw: true },
                 );

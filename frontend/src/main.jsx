@@ -36,14 +36,24 @@ import {
 import { request, labels, clear, startSession, preview } from "./service.mjs";
 import { active, repo, retry } from "./runs.mjs";
 import { Setup, Confirm } from "./setup.jsx";
-import {
-  HistoryPage,
-  Bank,
-  RunPage,
-  Inspector,
-  Cancel,
-  Export,
-} from "./results.jsx";
+const dashboard = (name) =>
+  React.lazy(() =>
+    import("./results.jsx").then((module) => ({ default: module[name] })),
+  );
+const HistoryPage = dashboard("HistoryPage"),
+  Bank = dashboard("Bank"),
+  RunPage = dashboard("RunPage"),
+  Inspector = dashboard("Inspector"),
+  Cancel = dashboard("Cancel"),
+  Export = dashboard("Export");
+function Skeleton() {
+  return (
+    <div className="stack mt-10" role="status">
+      <div className="panel skeleton">Loading workspace…</div>
+      <div className="panel skeleton" />
+    </div>
+  );
+}
 function Dialogs() {
   const { open, close, data, providers, modal, patch, warn, runs } = useApp();
   const [, go] = useLocation();
@@ -352,20 +362,24 @@ function App() {
             Benchmark running · View progress
           </Button>
         )}
-        <Switch>
-          <Route path="/bank">
-            <Bank />
-          </Route>
-          <Route path="/runs/:run">{(p) => <RunPage run={p.run} />}</Route>
-          <Route path="/runs">
-            <HistoryPage />
-          </Route>
-          <Route>
-            <Setup />
-          </Route>
-        </Switch>
+        <React.Suspense fallback={<Skeleton />}>
+          <Switch>
+            <Route path="/bank">
+              <Bank />
+            </Route>
+            <Route path="/runs/:run">{(p) => <RunPage run={p.run} />}</Route>
+            <Route path="/runs">
+              <HistoryPage />
+            </Route>
+            <Route>
+              <Setup />
+            </Route>
+          </Switch>
+        </React.Suspense>
       </main>
-      {modal && <Dialogs key={modal} />}
+      <React.Suspense fallback={<Skeleton />}>
+        {modal && <Dialogs key={modal} />}
+      </React.Suspense>
     </>
   );
 }

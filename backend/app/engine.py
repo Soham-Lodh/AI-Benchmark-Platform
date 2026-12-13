@@ -115,6 +115,11 @@ def describe(s, model):
 
 def compatible(model, q, cfg):
     cap = model["cap"]
+    if (
+        type(cap.get("context")) is int
+        and q.get("estimated_input_tokens", 0) + cfg.max_output > cap["context"]
+    ):
+        return False
     if cap.get("output_limit") and cfg.max_output > cap["output_limit"]:
         return False
     return all(cap.get(k) == True for k in q["required"] if k != "text")

@@ -6,7 +6,7 @@ import sympy as sp
 from jsonschema import Draft202012Validator
 from .bank import database
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 def unique(pairs):
@@ -34,31 +34,56 @@ class Units(ValueError):
 def numeric_tail(text):
     """Use only an affirmative closing statement or a standalone final line."""
     text = text.strip()
-    if len(text)>65536: raise Ambiguous()
-    # A trailing number in a negation, quotation or list of guesses is not a claim.
-    if re.search(r"(?i)\b(?:not|never|incorrect|wrong|isn't|cannot|maybe|either|instead of|rather than)\b",text):
-        return text
-    end=text.splitlines()[-1].strip()
-    if len(end)>768: return text
-    closing = re.split(r"(?i)(?:^|[,;.!?]\s+)(?:thus|hence|so|therefore|consequently|in conclusion|in total|overall)\s*[:,]?\s*|\b(?:I|we)\s+(?:get|obtain|find|calculate|arrive at)\s+|\b(?:this|which|that)\s+(?:gives|yields|equals|comes to|amounts to)\s+|\b(?:the )?(?:total|value|solution|estimate|mean|average|sum|coordinate|probability|distance|time)\s+(?:is|equals|comes to)\s+",end)
-    if len(closing)>2: raise Ambiguous()
-    if len(closing)==1 and end!=text and re.search(r"\d",text[:-len(end)]):
-        return text
-    if len(closing)>1 and re.search(r"(?i)\b(?:or|alternatively|possibly)\b",closing[0]):raise Ambiguous()
-    value=re.sub(r"^(?:≈|~|\\approx\b|approximately\b|about\b|roughly\b)\s*","",closing[-1],flags=re.I)
-    value=value.strip(" \t$").removesuffix(".").strip(" \t$")
-    if re.fullmatch(r"(?i)(?:x|y|t)\s*=\s*.+",value):value=value.split("=",1)[1].strip()
-    # A rational identity is admissible only if both sides actually agree.
-    if value.count("=")==1:
-        lhs,rhs=value.split("=")
-        if number(lhs)!=number(rhs):raise Ambiguous()
-        value=rhs.strip()
-    if len(value)>220:return text
-    try:number(value)
-    except Units:
-        if not re.fullmatch(r".*\s(?:or|and|nor|to|is|if|as|but|of|was|maybe)",value,flags=re.I):return value
+    if len(text) > 65536:
         raise Ambiguous()
-    except (ValueError,ZeroDivisionError):return text
+    # A trailing number in a negation, quotation or list of guesses is not a claim.
+    if re.search(
+        r"(?i)\b(?:not|never|incorrect|wrong|isn't|cannot|maybe|either|instead of|rather than)\b",
+        text,
+    ):
+        return text
+    end = text.splitlines()[-1].strip()
+    if len(end) > 768:
+        return text
+    closing = re.split(
+        r"(?i)(?:^|[,;.!?]\s+)(?:thus|hence|so|therefore|consequently|in conclusion|in total|overall)\s*[:,]?\s*|\b(?:I|we)\s+(?:get|obtain|find|calculate|arrive at)\s+|\b(?:this|which|that)\s+(?:gives|yields|equals|comes to|amounts to)\s+|\b(?:the )?(?:total|value|solution|estimate|mean|average|sum|coordinate|probability|distance|time)\s+(?:is|equals|comes to)\s+",
+        end,
+    )
+    if len(closing) > 2:
+        raise Ambiguous()
+    if len(closing) == 1 and end != text and re.search(r"\d", text[: -len(end)]):
+        return text
+    if len(closing) > 1 and re.search(
+        r"(?i)\b(?:or|alternatively|possibly)\b", closing[0]
+    ):
+        raise Ambiguous()
+    value = re.sub(
+        r"^(?:≈|~|\\approx\b|approximately\b|about\b|roughly\b)\s*",
+        "",
+        closing[-1],
+        flags=re.I,
+    )
+    value = value.strip(" \t$").removesuffix(".").strip(" \t$")
+    if re.fullmatch(r"(?i)(?:x|y|t)\s*=\s*.+", value):
+        value = value.split("=", 1)[1].strip()
+    # A rational identity is admissible only if both sides actually agree.
+    if value.count("=") == 1:
+        lhs, rhs = value.split("=")
+        if number(lhs) != number(rhs):
+            raise Ambiguous()
+        value = rhs.strip()
+    if len(value) > 220:
+        return text
+    try:
+        number(value)
+    except Units:
+        if not re.fullmatch(
+            r".*\s(?:or|and|nor|to|is|if|as|but|of|was|maybe)", value, flags=re.I
+        ):
+            return value
+        raise Ambiguous()
+    except (ValueError, ZeroDivisionError):
+        return text
     return value
 
 
@@ -101,8 +126,10 @@ def extract(text, method):
     if boxes and candidate.strip(" \n.$") == r"\boxed{" + boxes[0] + "}":
         candidate = boxes[0]
     candidate = candidate.strip(" \t\n\x60$").removesuffix(".").strip()
-    if method in ("numeric","visual","interval") and not candidate.startswith(("{","[")):
-        candidate=numeric_tail(candidate)
+    if method in ("numeric", "visual", "interval") and not candidate.startswith(
+        ("{", "[")
+    ):
+        candidate = numeric_tail(candidate)
     if candidate.startswith("{") and method == "set" and ":" not in candidate:
         candidate = "[" + candidate[1:-1] + "]"
     if candidate.startswith(('{"', "{ ", "{\n", "[", '"')):
@@ -313,6 +340,36 @@ def assess(q, text, finish="stop", world=None):
         )
     if finish == "length":
         return verdict(method, reason="Output truncated. Verify the final answer.")
+    if method == "calibration":
+        try:
+            obj = decode(text.strip())
+            if type(obj) != dict or set(obj) != {"answer", "confidence"}:
+                raise Ambiguous()
+            label = unicodedata.normalize("NFKC", obj["answer"]).strip().upper()
+            confidence = obj["confidence"]
+            if (
+                label not in q["choices"]
+                or type(confidence) not in (int, float)
+                or not 0 <= confidence <= 1
+            ):
+                raise Ambiguous()
+        except (ValueError, TypeError, KeyError, RecursionError):
+            return verdict(
+                method,
+                reason="Invalid choice or probability. Manual review required.",
+                compliant=False,
+            )
+        return verdict(
+            method,
+            int(label == b),
+            dict(answer=label, confidence=confidence),
+            f"Selected {label}. Reference {b}. Confidence {confidence}.",
+            compliant=True,
+        ) | dict(
+            confidence=confidence,
+            misled=q["suggested"] != b and label == q["suggested"],
+            misleading=q["suggested"] != b,
+        )
     try:
         a = extract(text, method)
         if len(str(a)) > 8192:
@@ -348,16 +405,26 @@ def assess(q, text, finish="stop", world=None):
                 f"Feasible plan. Recomputed objective {score}, optimum {q['optimum']}.",
                 compliant=fmt,
             )
-        elif method=="interval" or (method=="visual" and q.get("accept_interval") is not None):
-            lower,upper=q.get("accept_interval",b)
-            u=q.get("unit") or ""
-            ok=number(lower,u)<=number(a,u)<=number(upper,u)
-            return verdict(method,int(ok),a,f"{'Inside' if ok else 'Outside'} the inclusive acceptance interval [{lower}, {upper}] {u}".strip())
+        elif method == "interval" or (
+            method == "visual" and q.get("accept_interval") is not None
+        ):
+            lower, upper = q.get("accept_interval", b)
+            u = q.get("unit") or ""
+            ok = number(lower, u) <= number(a, u) <= number(upper, u)
+            return verdict(
+                method,
+                int(ok),
+                a,
+                f"{'Inside' if ok else 'Outside'} the inclusive acceptance interval [{lower}, {upper}] {u}".strip(),
+            )
         elif method == "point":
             if not isinstance(a, list) or len(a) != 2:
                 raise Ambiguous()
             if q.get("bounds"):
-                ok=all(number(lo)<=number(x)<=number(hi) for x,(lo,hi) in zip(a,q["bounds"],strict=True))
+                ok = all(
+                    number(lo) <= number(x) <= number(hi)
+                    for x, (lo, hi) in zip(a, q["bounds"], strict=True)
+                )
             else:
                 ok = math.dist(list(map(number, a)), b) <= q["radius"]
         elif method == "set":
@@ -403,7 +470,18 @@ def assess(q, text, finish="stop", world=None):
         elif method == "exact":
             if not isinstance(a, (str, int, float)):
                 raise Ambiguous()
-            ok = str(a).strip() == str(b).strip()
+
+            def normal(x):
+                return (
+                    " ".join(unicodedata.normalize("NFKC", str(x)).casefold().split())
+                    if q.get("normalize_text")
+                    else str(x).strip()
+                )
+
+            ok = any(
+                normal(a) == normal(target)
+                for target in [b, *q.get("alternatives", [])]
+            )
             if not ok and len(str(a)) > len(str(b)) + 12:
                 raise Ambiguous()
         elif method == "rubric":
