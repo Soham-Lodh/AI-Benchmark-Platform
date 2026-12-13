@@ -35,7 +35,7 @@ npm ci
 npm run dev
 ~~~
 
-Open [localhost:5173](http://localhost:5173). After setup, only repeat the last command in each folder. See the project-specific instructions for macOS, Linux, tests and deployment.
+Open [the workspace](http://localhost:5173/workspace/) or [the public guides](http://localhost:5173/). After setup, only repeat the last command in each folder. See the project-specific instructions for macOS, Linux, tests and deployment.
 
 ## First run
 
@@ -52,3 +52,13 @@ Keys go into the running API process only. Never put provider keys into either e
 The bank contains 300 base tasks and 3,000 seeded alternatives across 15 categories. Reference checks are computational. Human difficulty calibration and real-provider smoke tests are outstanding. Generated program execution is disabled. Coding questions cover tracing and debugging. Agent actions affect only simulated state.
 
 See the [HTTP API](backend/docs/API.md), [verification record](backend/docs/CHECKLIST.md), [bank validation](backend/docs/bank-validation.json) and [mock load test](backend/docs/performance.json).
+
+## Analytics and deployment
+
+Open **Advanced settings → Long context & confidence** to test source selection and probability calibration. For paired comparisons, select at least two models. The dashboard reports matched trials, differences by question, uncertainty and accuracy under an observed spending ceiling. A new run is required to change the authorized spending policy.
+
+The public site and private React workspace deploy together from `frontend/`. Set both `VITE_SITE_ORIGIN` and `VITE_API_ORIGIN` to HTTPS origins at build time. The public guides default to noindex until a site origin is configured. Deploy `backend/` separately as one persistent process. Set `MB_FRONTEND_ORIGINS` to the exact frontend origin and enable `MB_REQUIRE_HTTPS=true` behind a trusted TLS proxy.
+
+- [Audit, statistical methods, measurements and remaining work](REVIEW.md)
+- [Credential lifecycle, threat model and disclosure](SECURITY.md)
+- [Continuous verification](.github/workflows/checks.yml)

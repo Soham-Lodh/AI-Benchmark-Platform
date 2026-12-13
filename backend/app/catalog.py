@@ -1,4 +1,5 @@
-import json, random, hashlib
+import json, random, hashlib, copy
+from functools import lru_cache
 from pydantic import BaseModel, ConfigDict
 from .bank import algo, quant, planning, database, evidence, reason, agents
 
@@ -67,6 +68,15 @@ INDEX = index()
 
 
 def materialize(row, v):
+    # Cache only public deterministic generator output. Never share mutable job state.
+    return copy.deepcopy(
+        _template(row["category"], row["i"], row["difficulty"], row["base"], v)
+    )
+
+
+@lru_cache(maxsize=384)
+def _template(category, index, difficulty, base, v):
+    row = dict(category=category, i=index, difficulty=difficulty, base=base)
     c = row["category"]
     q = CATEGORIES[c][2].generate(c, row["i"], v)
     m = q["method"]

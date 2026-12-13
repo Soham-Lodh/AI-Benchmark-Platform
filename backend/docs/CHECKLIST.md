@@ -20,10 +20,10 @@ The [API setup](../README.md) lists the reproducible commands. All provider netw
 
 | Check | Outcome |
 | --- | --- |
-| Python 3.12.16, pytest | 94 passed. One Starlette test-client deprecation warning about HTTPX. |
-| React service unit tests and Vite production build | 6 passed and build succeeded |
+| Python 3.12.16, pytest | 110 passed. One Starlette test-client deprecation warning about HTTPX. |
+| React service unit tests and Vite production build | 7 passed and build succeeded |
 | Node client against a separate Uvicorn process | 1 passed. Included preflight, provider connection, manual lookup, two-model stream, review, all four single-model exports, reuse, cancellation and termination. |
-| Playwright Chromium | 6 passed. Three workflows at both 1366 × 900 and 390 × 844. Included pricing, review, download, sample cancellation and bank search. |
+| Playwright Chromium | 10 passed. Five workflows at both 1366 × 900 and 390 × 844. Included pricing, review, download, sample cancellation and bank search. |
 | [Bank validation](bank-validation.json) | 300 base tasks, 3,000 alternate variants, 3,300 distinct prompt and image hashes, zero rejected families |
 | [Synthetic load](performance.json) | 200 completed tasks, two model IDs, one mocked provider, peak three simultaneous calls. Includes 10 ms artificial delay on each call. |
 

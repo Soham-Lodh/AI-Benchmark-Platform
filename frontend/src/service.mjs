@@ -102,6 +102,14 @@ export async function request(path, body, options = {}) {
 }
 export async function startSession() {
   if (!preview) {
+    if (
+      typeof location !== "undefined" &&
+      !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) &&
+      (location.protocol !== "https:" || !apiBase.startsWith("https://"))
+    )
+      throw Error(
+        "Use an HTTPS website and set VITE_API_ORIGIN to your HTTPS API.",
+      );
     try {
       token = (await request("sessions", {})).token;
     } catch (e) {

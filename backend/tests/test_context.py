@@ -49,3 +49,12 @@ def test_explicit_aliases():
     )
     assert assess(q, "nyc")["score"] == 1 and assess(q, "new   YORK")["score"] == 1
     assert assess(dict(expected="YES", method="exact"), "yes")["score"] == 0
+
+
+def test_cache_isolation():
+    row = next(q for q in INDEX if q["category"] == "evidence")
+    a = materialize(row, 1)
+    a["expected"]["A"] = "changed"
+    a["prompt"] = "changed"
+    b = materialize(row, 1)
+    assert b["expected"]["A"] != "changed" and b["prompt"] != "changed"

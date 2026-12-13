@@ -107,7 +107,12 @@ async def checked(request, call_next):
             return err(400, "Duplicate header.")
         if len(request.url.query) > 1024:
             return err(413, "Query too large.")
-        if REQUIRE_HTTPS and request.url.scheme != "https":
+        remote = request.client and request.client.host not in (
+            "127.0.0.1",
+            "::1",
+            "testclient",
+        )
+        if (REQUIRE_HTTPS or remote) and request.url.scheme != "https":
             return err(403, "HTTPS required.")
         if request.url.path.startswith("/api/") and (
             (origin and origin not in ALLOWED_ORIGINS)

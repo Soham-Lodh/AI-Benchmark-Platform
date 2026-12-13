@@ -52,6 +52,10 @@ async def measure():
     job = Job(s, cfg, prepare(s, cfg, await store.pool.cpu(select, cfg)))
     s.jobs[job.id] = job
     ready = time.perf_counter()
+    again = await store.pool.cpu(select, cfg)
+    warmed = time.perf_counter()
+    assert again == job.manifest["questions"]
+    dispatch = time.perf_counter()
     job.start()
     await job.runner
     end = time.perf_counter()
@@ -72,9 +76,10 @@ async def measure():
         + platform.python_version(),
         "test": "200 tasks, two model IDs, one mocked provider, 10 ms injected network sleep. RPM and TPM set high for this process. Synthetic zero responses, no real inference.",
         "setup_seconds": round(ready - start, 4),
-        "scheduler_seconds_including_mock_wait": round(end - ready, 4),
+        "repeat_selection_seconds": round(warmed - ready, 5),
+        "scheduler_seconds_including_mock_wait": round(end - dispatch, 4),
         "aggregation_seconds": round(elapsed, 5),
-        "tasks_per_second": round(len(rows) / (end - ready), 2),
+        "tasks_per_second": round(len(rows) / (end - dispatch), 2),
         "peak_parallel_requests": counts["peak"],
         "requests": counts["calls"],
         "completed": sum(v["completed"] for v in summary.values()),

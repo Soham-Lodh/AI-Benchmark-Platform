@@ -70,3 +70,11 @@ Use `GET /api/benchmarks` for session history. The following suffixes are relati
 | GET /report | Use `format=json`, `csv`, `html` or `pdf`. Optional `model=openai%2Fgpt-4.1-mini` selects a single candidate by provider and ID. |
 
 Use authenticated streaming fetch in a browser to set the authorization header. Respect 401 and terminate the stream on completion. A completed job can contain incomplete tasks. Check the individual execution statuses and grading coverage before interpreting scores.
+
+## Additional analysis and transport controls
+
+- `POST /api/providers/{provider}/models/search` takes JSON fields `q`, `feature`, `offset`, `limit` or `manual`. This is the workspace's search and manual lookup path, so typed text stays out of URLs. Use only public model identifiers on the older GET endpoint.
+- The `context` mode requires `categories: ["evidence"]`. Select up to 15 tasks subject to difficulty filters. It extends each evidence instance with unrelated archive entries, four candidate verdict vectors, a potentially misleading suggestion and a probability output contract. Its prompt size can be much higher than a regular task. Question objects record provenance, subcategory and a rough UTF-8 byte length divided by four for planning. Per-call reservations use a separate conservative estimate.
+- `GET /api/benchmarks/{id}/analysis` returns matched `points`, `pairs`, shared trial and question counts and methodology. It is available after a run stops. Pair intervals and adjusted probabilities can be null by design. An exported single-model report has no pairs.
+- `GET /api/benchmarks/{id}/metrics` includes P90, fractional score variance, invalid format, review, failure and timeout rates, calibration, measured request time, grading time and output tokens per round-trip second. Null means unavailable. The provider time average uses successful metered candidate calls. First-token time requires provider token streaming and is unavailable.
+- The SSE event `provider.waiting` identifies a pending throttle or retry. No additional start request is needed on reconnect. Each session allows four streams and one export at a time. After four consecutive failed calls, the affected candidate can pause for 30 seconds. Tasks blocked by the circuit require explicit retry. No credentials or model outputs are sent to operational logging.
