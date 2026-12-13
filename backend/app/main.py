@@ -49,6 +49,7 @@ for allowed in ALLOWED_ORIGINS:
 @asynccontextmanager
 async def lifecycle(app):
     store = app.state.store = Store()
+    app.state.metadata = await store.pool.cpu(catalog.described_metadata)
     worker = asyncio.create_task(store.sweep())
     try:
         yield
@@ -313,7 +314,7 @@ async def presets(s=Depends(session)):
 
 @app.get("/api/questions/metadata")
 async def metadata(s=Depends(session)):
-    return catalog.public_metadata()
+    return app.state.metadata
 
 
 @app.get("/api/questions/{base}")

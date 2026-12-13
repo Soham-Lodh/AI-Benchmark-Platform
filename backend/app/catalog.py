@@ -156,6 +156,12 @@ def public_metadata():
     )
 
 
+def described_metadata():
+    data = public_metadata()
+    data["items"] = [dict(**row, title=materialize(row, 0)["title"]) for row in INDEX]
+    return data
+
+
 def prompt(q):
     return q["prompt"] + "\n\n" + q["contract"]
 

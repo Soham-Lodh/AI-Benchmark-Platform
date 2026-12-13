@@ -1,6 +1,6 @@
 """Async run coordinator. Mutable state stays on the application event loop."""
 
-import asyncio, random, time, json, uuid, collections, os
+import copy, asyncio, random, time, json, uuid, collections, os
 from datetime import datetime, timezone
 from . import catalog, grading
 from .bank.agents import World, TOOL
@@ -92,6 +92,17 @@ def describe(s, model):
     if details["state"] == "unsupported":
         raise Failure("This model is incompatible with text generation.", 422)
     price = pricing(model.provider, model.id)
+    if model.rates:
+        if price["usd_per_million"] is not None:
+            raise Failure(
+                "This ID already has catalog rates. Remove custom pricing.", 422
+            )
+        price.update(
+            usd_per_million=(model.rates.input, model.rates.output, model.rates.input),
+            status="user-supplied rates",
+            source="User estimate",
+            date=timestamp()[:10],
+        )
     if model.free_tier_confirmed:
         price.update(
             catalog_rates=price["usd_per_million"],
@@ -113,6 +124,10 @@ def prepare(s, cfg, questions):
     judge = describe(s, cfg.judge) if cfg.judge else None
     warnings = []
     targets = models + ([judge] if judge else [])
+    if any(m["price"]["status"] == "user-supplied rates" for m in targets):
+        warnings.append(
+            "Check the rates you supplied. Dollar limits depend on those estimates. Cached tokens use the full input rate."
+        )
     if any("catalog_rates" in m["price"] for m in targets):
         warnings.append(
             "You marked models as free. Their calls bypass dollar limits. ModelBench cannot verify your billing plan."
@@ -278,7 +293,7 @@ class Job:
             ]
             if not retry_rows or len(self.history) >= 2:
                 raise Failure("No eligible failures or retry limit reached.", 409)
-            self.history.append([r.copy() for r in retry_rows])
+            self.history.append(copy.deepcopy(retry_rows))
             for r in retry_rows:
                 a = self.summary[r["model"]]
                 a["failed"] -= 1

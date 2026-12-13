@@ -46,6 +46,7 @@ import {
   samples,
   localReport,
   localMetrics,
+  preview,
 } from "./service.mjs";
 import { active, retry, stop } from "./runs.mjs";
 import { Wave } from "./Wave.jsx";
@@ -122,7 +123,7 @@ export function HistoryPage() {
   );
 }
 export function Bank() {
-  const { meta, open } = useApp(),
+  const { meta, open, warn } = useApp(),
     [q, search] = useState(""),
     [cat, choose] = useState(""),
     [level, filter] = useState("");
@@ -140,7 +141,7 @@ export function Bank() {
       <div className="pageTitle">
         <h1>Question bank</h1>
         <p>
-          300 base questions across 15 categories, each with 10 reproducible
+          {meta.items.length} base questions across {Object.keys(meta.categories).length} categories, each with 10 reproducible
           variants.
         </p>
       </div>
@@ -175,8 +176,12 @@ export function Bank() {
               key={i.base}
               className="listing row"
               onClick={async () => {
-                const q = (await samples()).find((x) => x.id === i.base + ".0");
-                open("question", { q });
+                try {
+                  const q = preview
+                    ? (await samples()).find((x) => x.id === i.base + ".0")
+                    : await request("questions/"+encodeURIComponent(i.base));
+                  open("question", { q });
+                } catch (error) { warn(error); }
               }}
             >
               <div>

@@ -42,3 +42,11 @@ python -m scripts.load
 Run `python -m tests.browser_app` **instead of the normal API** for browser tests. It binds to local port 8000 and uses an offline transport and a dummy key. The ordinary tests make no paid calls. Optional `python -m scripts.smoke --help` describes a real, deliberately authorized single-model probe. It prompts for a key privately. Never pass credentials in command arguments.
 
 `python -m scripts.samples` generates offline examples under `sample-output/` for release preparation. No other project directory is read or written.
+
+## Technical references
+
+- [HTTP API and provider integration](docs/API.md)
+- [Architecture, correctness checks, security tests and limitations](docs/CHECKLIST.md)
+- [Bank validation](docs/bank-validation.json) and [synthetic load test](docs/performance.json)
+
+The default session limits are 120 seconds without a heartbeat, 30 minutes without activity and 8 hours total. The earliest applies. The browser sends a heartbeat every 15 seconds. Restrict access at the reverse proxy and set deployment-specific rate and resource limits before exposing this service to the internet.

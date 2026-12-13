@@ -171,8 +171,71 @@ function Advanced() {
     </div>
   );
 }
-function Spending() {
+function RateEditor({ model, change }) {
+  const [input, setInput] = useState(model.rates?.input ?? "");
+  const [output, setOutput] = useState(model.rates?.output ?? "");
+  const valid = [input, output].every(
+    (x) => Number(x) > 0 && Number(x) <= 1000000,
+  );
+  return (
+    <div className="flow">
+      <strong>{id(model)}</strong>
+      <div className="cols">
+        <Field
+          readOnly={!!model.rates}
+          label="Input USD per million"
+          type="number"
+          min="0"
+          step="any"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+        />
+        <Field
+          readOnly={!!model.rates}
+          label="Output USD per million"
+          type="number"
+          min="0"
+          step="any"
+          value={output}
+          onChange={(e) => setOutput(e.target.value)}
+        />
+      </div>
+      {model.rates ? (
+        <Button onClick={() => change({ ...model, rates: null })}>
+          Remove rates
+        </Button>
+      ) : (
+        <Button
+          disabled={!valid}
+          onClick={() =>
+            change({
+              ...model,
+              rates: { input: Number(input), output: Number(output) },
+            })
+          }
+        >
+          Apply rates
+        </Button>
+      )}
+    </div>
+  );
+}
+function Spending({ estimate }) {
   const { cfg, configure } = useApp();
+  const targets = [...cfg.models, ...(cfg.judge?.id ? [cfg.judge] : [])];
+  const change = (m, next) =>
+    configure(
+      m === cfg.judge
+        ? { judge: next }
+        : { models: cfg.models.map((x) => (x === m ? next : x)) },
+    );
+  const missing = targets.filter(
+    (m) =>
+      m.rates ||
+      [...(estimate?.models || []), estimate?.judge].some(
+        (x) => x?.key === id(m) && x.price.status === "unknown",
+      ),
+  );
   const amount = (key, label) => (
     <Field
       type="number"
@@ -226,6 +289,25 @@ function Spending() {
               ? "Only models you confirm below can run."
               : "Dollar limits are disabled, including for models with unknown pricing."}
         </p>
+        {cfg.policy === "strict" && missing.length > 0 && (
+          <details open>
+            <summary>Pricing for models outside the catalog</summary>
+            <div className="flow advanced">
+              <p className="dim">
+                Use the highest applicable rates on your provider’s pricing
+                page. Unpriced calls stay blocked until you apply rates or
+                confirm a free tier.
+              </p>
+              {missing.map((m) => (
+                <RateEditor
+                  key={id(m)}
+                  model={m}
+                  change={(next) => change(m, next)}
+                />
+              ))}
+            </div>
+          </details>
+        )}
         <details
           open={
             cfg.policy === "free" ||
@@ -239,23 +321,17 @@ function Spending() {
             bypass dollar limits. ModelBench cannot verify your plan.
           </p>
           <div className="checks">
-            {[...cfg.models, ...(cfg.judge?.id ? [cfg.judge] : [])].map((m) => (
+            {targets.map((m) => (
               <label key={(m === cfg.judge ? "judge:" : "") + id(m)}>
                 <input
                   type="checkbox"
                   checked={!!m.free_tier_confirmed}
                   onChange={(e) => {
-                    const next = {
+                    change(m, {
                       ...m,
+                      rates: null,
                       free_tier_confirmed: e.target.checked,
-                    };
-                    configure(
-                      m === cfg.judge
-                        ? { judge: next }
-                        : {
-                            models: cfg.models.map((x) => (x === m ? next : x)),
-                          },
-                    );
+                    });
                   }}
                 />
                 <span>
@@ -322,11 +398,16 @@ export function Setup() {
       ctrl.abort();
     };
   }, [cfg, bad, models]);
+  const blocked =
+    !preview &&
+    cfg.policy === "strict" &&
+    estimate?.models.every((m) => m.price.status === "unknown");
   const changing = Object.values(runs).find(active);
   function submit(e) {
     e.preventDefault();
     if (changing) return navigate("/runs/" + changing.id);
     if (!models && !preview) return open("pick");
+    if (!preview && (!estimate || blocked || bad || error)) return;
     open("confirm", { sample: preview, estimate, nonce: crypto.randomUUID() });
   }
   return (
@@ -389,7 +470,7 @@ export function Setup() {
               </div>
             )}
           </section>
-          {!preview && models > 0 && <Spending />}
+          {!preview && models > 0 && <Spending estimate={estimate} />}
           <section className="panel">
             <header className="row">
               <h2>
@@ -548,7 +629,13 @@ export function Setup() {
                 {bad || error}
               </p>
             )}
-            {estimate?.warnings?.length > 0 && (
+            {blocked && (
+              <p className="warning">
+                No selected model has a price. Set rates under Spending limits
+                to run within your budget.
+              </p>
+            )}
+            {!blocked && estimate?.warnings?.length > 0 && (
               <p className="warning">{estimate.warnings[0]}</p>
             )}
             <Button
@@ -557,7 +644,7 @@ export function Setup() {
               icon={Play}
               disabled={
                 !changing &&
-                !!(bad || error || (!preview && models && !estimate))
+                !!(blocked || bad || error || (!preview && models && !estimate))
               }
             >
               {changing

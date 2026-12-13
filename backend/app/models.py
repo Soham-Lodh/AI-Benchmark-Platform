@@ -17,11 +17,24 @@ class Connect(Typed):
     allow_manual: bool = False
 
 
+class TokenRates(Typed):
+    input: float = Field(gt=0, le=1000000)
+    output: float = Field(gt=0, le=1000000)
+
+
 class Model(Typed):
     provider: Provider
     id: str = Field(pattern=MODEL_ID)
 
     free_tier_confirmed: bool = Field(default=False, strict=True)
+
+    rates: TokenRates | None = None
+
+    @model_validator(mode="after")
+    def no_conflicting_prices(self):
+        if self.rates and self.free_tier_confirmed:
+            raise ValueError("Choose one source of pricing.")
+        return self
 
     @property
     def key(self):

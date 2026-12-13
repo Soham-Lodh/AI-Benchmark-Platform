@@ -15,6 +15,7 @@ Open http://localhost:5173. The default API origin is http://127.0.0.1:8000. Poi
 - `npm run demo` runs the client alone with sample playback. This mode refuses API keys.
 - `npm test` runs the client unit tests.
 - `npm run build` writes the static deployment to `dist/`. Use `npm run preview` to inspect it locally.
+- `npm run test:api` exercises the actual client HTTP and streaming code against the isolated mock API on port 8000. Start that test service separately as described in its own setup guide. This check refuses to run if the fixture marker is missing.
 - `npm run test:e2e` expects the isolated mock API on port 8000, Chromium installed via `npx playwright install chromium` and a free port 5173. It starts its own web server. Never target a paid provider with this test.
 
 ## Deploy independently

@@ -229,10 +229,10 @@ function App() {
     };
     window.addEventListener("expired", end);
     (async () => {
-      const [meta] = await Promise.all([
-        fetch("/catalog.json").then((r) => r.json()),
-        startSession(),
-      ]);
+      await startSession();
+      const meta = preview
+        ? await fetch("/catalog.json").then((r) => r.json())
+        : await request("questions/metadata");
       if (disposed) return;
       patch({ meta });
       reset();

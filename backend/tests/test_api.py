@@ -304,6 +304,8 @@ def test_retry(client, monkeypatch):
     )
     client.post(url + "/retry", headers=h)
     rec = wait(client, h, url)["rows"][0]
+    snapshot = client.get(url + "/report", headers=h).json()
+    assert len(snapshot["previous_attempts"][0][0]["attempts"]) == 2
     assert (
         len(rec["attempts"]) == 3
         and rec["status"] == "completed"
@@ -472,3 +474,28 @@ def test_no_conflicting_limits(client):
         ).status_code
         == 422
     )
+
+
+def test_user_prices_for_uncatalogued_ids(client):
+    h = headers(client)
+    connect(client, h)
+    new = MODEL | dict(id="new-model", rates=dict(input=2, output=4))
+    cfg = DEFAULT | dict(models=[new], count=1)
+    data = wait(client, h, launch(client, h, cfg))
+    assert data["rows"][0]["cost"] == pytest.approx(0.00008)
+    assert data["models"][0]["price"]["status"] == "user-supplied rates"
+    blocked = wait(
+        client, h, launch(client, h, cfg | dict(budget=0.0001), "new-model-2")
+    )
+    assert blocked["rows"][0]["status"] == "budget exhausted"
+    for model in (
+        new | dict(free_tier_confirmed=True),
+        new | dict(rates=dict(input=0, output=0)),
+        new | MODEL,
+    ):
+        assert (
+            client.post(
+                "/api/benchmarks/estimate", json=cfg | dict(models=[model]), headers=h
+            ).status_code
+            == 422
+        )

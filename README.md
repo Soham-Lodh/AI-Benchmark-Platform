@@ -41,8 +41,9 @@ Open [localhost:5173](http://localhost:5173). After setup, only repeat the last 
 
 1. Try **Try a sample run** with no key, or connect a provider for real evaluation. Sample responses are precomputed grading examples.
 2. Enter a provider key in the masked field. Select discovered models or enter an exact ID. Listing an ID does not guarantee that inference will succeed.
-3. Choose a preset or customize categories and difficulty. Check the request count, limits and cost warnings. Confirming a live run can incur charges.
-4. Monitor progress or cancel. Inspect individual responses and grading evidence, compare answers and review disputed scores. Export individual models or the entire run before ending your session.
+3. Set the total cap and optional minimum and per-model limits. If pricing is missing, enter your provider’s rates per million tokens. Only mark a model free if your account cannot incur charges. A free confirmation bypasses spending limits for that model.
+4. Choose a preset or customize categories and difficulty. Check the request count, limits and cost warnings. Confirming a live run can incur charges.
+5. Monitor progress or cancel. Inspect individual responses and grading evidence, compare answers and review disputed scores. Export individual models or the entire run before ending your session.
 
 Keys go into the running API process only. Never put provider keys into either environment file. Reloads and server restarts lose access to ephemeral data. No account, database or Redis is required.
 
@@ -50,4 +51,4 @@ Keys go into the running API process only. Never put provider keys into either e
 
 The bank contains 300 base tasks and 3,000 seeded alternatives across 15 categories. Reference checks are computational. Human difficulty calibration and real-provider smoke tests are outstanding. Generated program execution is disabled. Coding questions cover tracing and debugging. Agent actions affect only simulated state.
 
-See the [verification record](backend/docs/CHECKLIST.md), [bank validation](backend/docs/bank-validation.json) and [mock load test](backend/docs/performance.json).
+See the [HTTP API](backend/docs/API.md), [verification record](backend/docs/CHECKLIST.md), [bank validation](backend/docs/bank-validation.json) and [mock load test](backend/docs/performance.json).
