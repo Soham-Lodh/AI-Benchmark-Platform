@@ -1,0 +1,51 @@
+name: ModelBench checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: '22'
+      - name: Audit and check tracked files
+        run: |
+          python -m pip install pip-audit==2.10.1 "detect-secrets==1.5.0" # pragma: allowlist secret
+          pip-audit -r backend/requirements.txt
+          detect-secrets scan | python .github/check_secrets.py
+      - name: API tests and bank validation
+        working-directory: backend
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+          .venv/bin/python -m pytest -q
+          .venv/bin/python -m scripts.validate_bank
+          .venv/bin/python -m scripts.load
+      - name: Web client and public guides
+        working-directory: frontend
+        run: |
+          npm ci
+          npm audit
+          npm test
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Cross-origin integration and production browser tests with offline providers
+        run: |
+          (cd backend && exec .venv/bin/python -m tests.browser_app) &
+          api=$!
+          trap 'kill "$api" || true' EXIT
+          curl --retry 10 --retry-delay 1 --retry-connrefused --fail http://127.0.0.1:8000/fixture-health
+          cd frontend
+          npm run test:api
+          MB_TEST_BUILD=1 npm run test:e2e
+          npm run test:vitals
