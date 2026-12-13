@@ -465,6 +465,7 @@ def _chart(i, v, rng):
         explain,
         "visual",
         atol=tol,
+        accept_interval=[round(t-tol,8),round(t+tol,8)],
         image=base64.b64encode(buf.getvalue()).decode("ascii"),
         chart=geometry,
         contract="Return a single number.",

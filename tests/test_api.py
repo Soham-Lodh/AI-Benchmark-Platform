@@ -346,3 +346,30 @@ def test_judge_error(client):
     row = wait(client, h, url)["rows"][0]
     assert [x["role"] for x in row["attempts"]] == ["model", "judge"]
     assert row["grade"]["verdict"] == "Needs review"
+
+def test_individual_exports(client):
+    h=headers(client)
+    connect(client,h)
+    second=MODEL|{"id":"gpt-4.1-mini-2025-04-14"}
+    url=launch(client,h,DEFAULT|{"models":[MODEL,second]})
+    wait(client,h,url)
+    scope="openai/gpt-4.1-mini"
+    for ext in ("json","html","csv","pdf"):
+        res=client.get(url+"/report",headers=h,params={"model":scope,"format":ext})
+        assert res.status_code==200 and second['id'].encode() not in res.content
+        if ext=='json':
+            report=res.json()
+            assert list(report["metrics"])==[scope]
+            assert len(report["rows"])==5
+            assert report["report"]["budget"]["requests"]==5
+            assert report["report"]["budget"]["cost"]==pytest.approx(sum(r["cost"] for r in report["rows"]))
+    assert client.get(url+"/report?model=unknown",headers=h).status_code==404
+    assert len(client.get(url+"/report",headers=h).json()["rows"])==10
+
+def test_manual_discovery_fallback(client,monkeypatch):
+    fake(monkeypatch,lambda req:httpx.Response(403) if req.method=="GET" else wire('42'))
+    h=headers(client)
+    params=dict(key=KEY,provider="openai")
+    assert client.post('/api/providers/connect',headers=h,json=params).status_code==422
+    assert client.post('/api/providers/connect',headers=h,json=params|dict(allow_manual=True)).json()['manual_only']
+    assert wait(client,h,launch(client,h))['rows'][0]['response']=='42'

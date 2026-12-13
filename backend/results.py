@@ -138,6 +138,29 @@ def metrics(rows):
     return out
 
 
+def single_model(snap, key):
+    """Scope a copied snapshot before rendering any format. Preserve judge costs."""
+    manifest=snap["manifest"]
+    info=snap["report"]
+    rows=[r for r in snap["rows"] if r["model"]==key]
+    snap["rows"]=rows
+    snap["previous_attempts"]=[[r for r in rs if r["model"]==key] for rs in snap["previous_attempts"]]
+    snap["session_probes_separate"]=[r for r in snap["session_probes_separate"] if r["model"]==key]
+    manifest["models"]=[m for m in manifest["models"] if m["key"]==key]
+    config=manifest["config"]
+    config["models"]=[m for m in config["models"] if m["provider"]+"/"+m["id"]==key]
+    summary=info["models"][key]
+    info["models"]={key:summary}
+    info["scope"]="Single candidate. Limits, elapsed time and original digest refer to the full run."
+    info["original_digest"]=info.pop("digest")
+    attempts=[a for r in rows for a in r["attempts"]]
+    known=sum(a["cost"] or 0 for a in attempts)
+    missing=any(a["cost"] is None for a in attempts)
+    info["budget"]=dict(requests=len(attempts),known=known,cost=None if missing else known,unknown=missing,reserved=sum((a["reserved"] or 0) for a in attempts if a["cost"] is None))
+    info["estimate"]=manifest["estimate"]={"tasks":len(rows),"scope":"Per-model actual attempts shown in budget"}
+    return snap
+
+
 def compact(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 

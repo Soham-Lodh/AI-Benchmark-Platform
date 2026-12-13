@@ -5,7 +5,7 @@
     "rejected": 0,
     "variants": 3000,
     "unique_instances": 3300,
-    "elapsed_seconds": 6.177,
+    "elapsed_seconds": 8.316,
     "category": {
       "math": 30,
       "logic": 25,
@@ -2515,7 +2515,7 @@
       "title": "Line crossing time",
       "method": "visual",
       "reference": "Solve the linear interpolation equality between the two segments.",
-      "hash": "949cb7e7eb9587572ae8c83d10a8da2282e682341cc59c72ff6d5976b87c7ff4"
+      "hash": "e3fabecdc6e0154b02cc73ed854081070760799de6dd80dbaeef9463640cd37c"
     },
     {
       "category": "science",
@@ -2665,7 +2665,7 @@
       "title": "Accumulated flow",
       "method": "visual",
       "reference": "Integrate five linear trapezoids of width four. The error bound is 20 times three vertical pixels.",
-      "hash": "1e4b02f2fe73df8dc4f2b8108becc49847399355141a3483a1b5515dac56618e"
+      "hash": "1cc98d09c3ac396dee6ccda614d7dcdbac883e3fd43adffb2e0bbdf9389fcc66"
     },
     {
       "category": "science",
@@ -2815,7 +2815,7 @@
       "title": "Steepest increase",
       "method": "visual",
       "reference": "Divide consecutive level differences by the four-unit spacing. Allow two endpoints of three pixels each.",
-      "hash": "fb66efe84b39b58a7fada7b22ac5231662c7cdcdf74d683bb0ec8cfbc401460c"
+      "hash": "ad445bbce9fa2e30055cc0a9a4af6dfe5c925c9e69ab51f1bca7ad2e936b66eb"
     },
     {
       "category": "science",
@@ -2965,7 +2965,7 @@
       "title": "Time above capacity",
       "method": "visual",
       "reference": "Interpolate every threshold crossing. Sum above-threshold durations with a three-pixel uncertainty per crossing.",
-      "hash": "f6d4f4021f9a0352753a029ad13b0eadfd5eb378350bfb6355e98eb56c18d77d"
+      "hash": "b456d7397918579f67aa58f65486854da4c31ed6a851b938b9f92a5afb150fbb"
     },
     {
       "category": "science",

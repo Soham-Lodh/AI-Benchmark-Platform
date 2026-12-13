@@ -162,7 +162,13 @@ export function save(blob, name) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
-export function localReport(run, format) {
+export function selectedSample(run,scope) {
+  if (!scope) return run;
+  const rows = run.rows.filter(row=>row.model===scope)
+  return {...run,rows,models:{[scope]:run.models[scope]},config:{...run.config,models:[scope]},estimate:{tasks:rows.length,requests:0,estimate:0},events:run.events?.filter(event=>event.model===scope)}
+}
+export function localReport(source, format, scope="") {
+  const run = selectedSample(source,scope);
   const report = {
     sample: true,
     notice: "Precomputed grading fixtures. No live model measurements.",

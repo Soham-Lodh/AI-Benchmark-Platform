@@ -160,8 +160,11 @@ async def connect(body: Connect, s=Depends(session)):
         try:
             try:
                 await p.validate_credentials()
+            except asyncio.TimeoutError:
+                if not body.allow_manual:raise
+                p.catalog.clear()
             except Failure as e:
-                if not body.allow_manual or e.status not in (403, 404, 502):
+                if not body.allow_manual or e.status not in (403,404,429,500,502,503,504):
                     raise Failure(
                         str(e), 422 if e.status in (401, 403) else e.status
                     ) from None
@@ -482,7 +485,7 @@ async def review(key: str, body: Review, req: Request, s=Depends(session)):
 
 @app.get("/api/benchmarks/{key}/report")
 async def report(
-    key: str, format: Literal["json", "csv", "html", "pdf"] = "json", s=Depends(session)
+    key: str, format: Literal["json", "csv", "html", "pdf"] = "json", model: str | None = None, s=Depends(session)
 ):
     j = s.job(key)
     snap = copy.deepcopy(
@@ -494,6 +497,9 @@ async def report(
             session_probes_separate=s.probes,
         )
     )
+    if model is not None:
+        if model not in j.models: raise Failure("Model not in this run.",404)
+        results.single_model(snap,model)
     data, mime = await s.pool.cpu(results.render, snap, format)
     return Response(
         data,

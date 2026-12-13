@@ -169,3 +169,36 @@ def test_reproducibility():
     cfg = Config(models=[dict(provider="openai", id="gpt-4.1-mini")])
     assert fingerprint(select(cfg)) == fingerprint(select(cfg))
     assert len({r["base"] for r in INDEX}) == 300
+
+@pytest.mark.parametrize("reply", [
+    "I worked through the requested calculation.\n15.5",
+    "After solving the equations, I get 15.5.",
+    "The result is approximately 15.5.",
+    "The final answer is 31/2 = 15.5.",
+    "A short introduction.\n**15.50**",
+    "Subtract the costs. Therefore, 1.55e1.",
+    "The value is 15.5.",
+    "Answer: $15.5$.",
+])
+def test_affirmative_prose(reply):
+    assert grade(reply)["score"]==1
+
+@pytest.mark.parametrize("reply",[
+    "These are wrong answers:\n15.5",
+    "Final: 15.5 or 9",
+    "It is not the case that I get 15.5",
+    "Value A is 92.\n15.5",
+    "Answer: 15.5\nAnswer: 9",
+    "The final answer is 2/3 = 15.5.",
+    "Either 19 or I get 15.5.",
+])
+def test_unclear_prose(reply):
+    assert grade(reply)["score"] is None
+
+def test_visual_acceptance_window():
+    for x in ["15","The coordinate is 16.","x = 17","20"]:
+        assert grade(x,17,"visual",accept_interval=[15,20])["score"]==1
+    for x in ["14.999","20.001"]:
+        assert grade(x,17,"visual",accept_interval=[15,20])["score"]==0
+    assert grade("[16,6]",[17,7],"point",bounds=[[15,20],[5,9]])["score"]==1
+    assert grade("[19,11]",[17,7],"point",bounds=[[15,20],[5,9]])["score"]==0

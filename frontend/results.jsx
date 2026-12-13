@@ -850,9 +850,13 @@ export function Inspector() {
 export function Export() {
   const { data, warn, close } = useApp(),
     { run } = data,
-    [busy, wait] = useState("");
+    [busy, wait] = useState(""),
+    [scope, setScope] = useState("");
+  const names = Object.keys(run.models);
+  const name = scope ? "-"+scope.replace(/[^a-zA-Z0-9_.-]/g,"-") : "";
   return (
     <Modal title="Export report">
+      <Select label="Report scope" options={options(names,"All models")} value={scope} onChange={setScope} />
       <p>
         Includes questions, responses, grading evidence, manual reviews and run
         settings.
@@ -866,16 +870,16 @@ export function Export() {
           onClick={async () => {
             wait(f);
             try {
-              if (run.sample) localReport(run, f);
+              if (run.sample) localReport(run, f, scope);
               else {
                 let res = await request(
-                  "benchmarks/" + run.id + "/report?format=" + f,
+                  "benchmarks/" + run.id + "/report?format=" + f + (scope ? "&model="+encodeURIComponent(scope) : ""),
                   null,
                   { raw: true },
                 );
                 save(
                   await res.blob(),
-                  "modelbench-" + run.id.slice(0, 8) + "." + f,
+                  "modelbench-" + run.id.slice(0, 8) + name + "." + f,
                 );
               }
               close();
